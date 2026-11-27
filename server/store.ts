@@ -7,6 +7,19 @@ const DB_FILE = path.join(DATA_DIR, 'industrybridge-db.json');
 
 let memoryState: DatabaseState | null = null;
 
+function hydrateDefaults(parsed: DatabaseState): DatabaseState {
+  const seed = createSeedData();
+  return {
+    ...seed,
+    ...parsed,
+    workshops: Array.isArray(parsed.workshops) ? parsed.workshops : seed.workshops,
+    roleRequests: Array.isArray(parsed.roleRequests) ? parsed.roleRequests : seed.roleRequests,
+    users: Array.isArray(parsed.users) && parsed.users.some((u) => u.role === 'faculty')
+      ? parsed.users
+      : [...(parsed.users || []), ...seed.users.filter((su) => su.role === 'faculty' && !(parsed.users || []).some((u) => u.email === su.email))],
+  };
+}
+
 export function loadDb(): DatabaseState {
   if (memoryState) return memoryState;
 
@@ -15,7 +28,7 @@ export function loadDb(): DatabaseState {
       const raw = fs.readFileSync(DB_FILE, 'utf-8');
       const parsed = JSON.parse(raw) as DatabaseState;
       if (parsed && Array.isArray(parsed.users) && Array.isArray(parsed.projects)) {
-        memoryState = parsed;
+        memoryState = hydrateDefaults(parsed);
         return memoryState;
       }
     }

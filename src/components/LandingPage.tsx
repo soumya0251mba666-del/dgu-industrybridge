@@ -1,11 +1,23 @@
 import { useState, type FormEvent } from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowRight,
+  Award,
+  BookOpen,
+  Briefcase,
+  Building2,
   Calendar,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Compass,
+  GraduationCap,
+  Layers,
   Menu,
+  Moon,
+  Sun,
+  TrendingUp,
+  Users,
   X,
 } from 'lucide-react';
 import type { User } from '../types/models';
@@ -17,6 +29,7 @@ interface LandingPageProps {
     activeStudents: number;
     partnerBusinesses: number;
     projectsCompletedOrActive: number;
+    workshopsScheduled?: number;
   };
   testimonials: {
     id: string;
@@ -25,8 +38,111 @@ interface LandingPageProps {
     usefulness: number;
     onTime: boolean;
   }[];
+  darkMode?: boolean;
+  onToggleTheme?: () => void;
   onNavigate: (path: string) => void;
 }
+
+const STAKEHOLDERS = [
+  {
+    id: 'students',
+    title: 'Students',
+    description:
+      'Gain verified industry experience through paid 1–4 week consulting projects, skill readiness scoring, and mentorship from corporate leaders.',
+    image: '/src/assets/images/stakeholder_students_1795673848287.jpg',
+    alt: 'University students collaborating on business analytics and financial dashboards in a modern workspace',
+    cta: 'Explore Student Portal',
+    route: '/auth?role=student',
+    Icon: GraduationCap,
+  },
+  {
+    id: 'recruiters',
+    title: 'Corporate Recruiters',
+    description:
+      'Discover vetted academic talent, evaluate real deliverables via structured Project Charters, and build early recruitment pipelines across Selaqui and Dehradun.',
+    image: '/src/assets/images/stakeholder_recruiters_1795673847672.jpg',
+    alt: 'Corporate recruiter interviewing and mentoring a graduating business student in an executive meeting room',
+    cta: 'Explore Recruiter Portal',
+    route: '/auth?role=business',
+    Icon: Briefcase,
+  },
+  {
+    id: 'universities',
+    title: 'Universities',
+    description:
+      'Track placement readiness, measure 30-day pilot economics, govern team matching manually, and showcase measurable industry outcomes.',
+    image: '/src/assets/images/stakeholder_universities_1795673848895.jpg',
+    alt: 'University student presenting project findings to corporate executives and university leadership',
+    cta: 'Explore Admin Portal',
+    route: '/auth',
+    Icon: Building2,
+  },
+  {
+    id: 'faculty',
+    title: 'Faculty',
+    description:
+      'Co-design industry workshops, oversee applied research collaborations, guide student Team Leads, and bridge classroom theory with enterprise practice.',
+    image: '/src/assets/images/stakeholder_faculty_1795673848617.jpg',
+    alt: 'University faculty professor guiding students during an executive workshop in an innovation lab',
+    cta: 'Explore Faculty Portal',
+    route: '/auth?role=faculty',
+    Icon: BookOpen,
+  },
+];
+
+const WORKFLOW_STEPS = [
+  {
+    step: '01',
+    title: 'Connect',
+    body: 'Students, faculty mentors, and industry partners join one verified ecosystem with role-specific portals.',
+    Icon: Users,
+  },
+  {
+    step: '02',
+    title: 'Discover',
+    body: 'Businesses scope real operational challenges while recruiters browse skill-scored student talent profiles.',
+    Icon: Compass,
+  },
+  {
+    step: '03',
+    title: 'Collaborate',
+    body: 'Coordinators match 1–4 student teams, lock milestones in a written Project Charter, and track deliverables.',
+    Icon: Layers,
+  },
+  {
+    step: '04',
+    title: 'Grow',
+    body: 'Students build verified portfolios and earn payouts while enterprises convert pilots into long-term talent hires.',
+    Icon: TrendingUp,
+  },
+];
+
+const OPPORTUNITY_PILLARS = [
+  {
+    title: 'Applied Projects & Internships',
+    detail: '1–4 week fixed-scope engagements across Market Research, Finance, Analytics, Power BI, and Operations.',
+    metric: '₹4,500 – ₹7,000 typical pilot',
+    Icon: Briefcase,
+  },
+  {
+    title: 'Executive Mentorship',
+    detail: 'Direct feedback loops with Selaqui SME founders, corporate functional heads, and DGU faculty advisors.',
+    metric: '1-on-1 Charter Reviews',
+    Icon: Award,
+  },
+  {
+    title: 'Industry Workshops',
+    detail: 'Hands-on labs, guest lectures, and procurement/analytics clinics co-hosted by industry practitioners.',
+    metric: 'Live Campus & Lab Sessions',
+    Icon: BookOpen,
+  },
+  {
+    title: 'Targeted Recruitment',
+    detail: 'Shortlist high-performing student Team Leads based on real project deliverables rather than resumes alone.',
+    metric: 'Verified Output Portfolios',
+    Icon: Users,
+  },
+];
 
 const EXAMPLE_PROJECTS = [
   {
@@ -69,24 +185,24 @@ const EXAMPLE_PROJECTS = [
 
 const FAQS = [
   {
-    q: 'What kind of work can DGU student teams take on?',
-    a: 'Only structured, non-regulated short-term business work: market research, customer surveys, competitor analysis, sales analysis, financial/cost analysis using business-provided data, digital marketing plans, Excel/Power BI dashboards, and process analysis.',
+    q: 'What kind of work can student teams take on?',
+    a: 'Structured, non-regulated short-term business work: market research, customer surveys, competitor analysis, sales analysis, financial/cost analysis using business-provided data, digital marketing plans, Excel/Power BI dashboards, and process analysis.',
   },
   {
-    q: 'How are students matched to my business problem?',
-    a: 'Matching is reviewed manually by the IndustryBridge coordinator—never left to an automated feed. We check skill fit, coursework, availability, and select a 1–4 student team with an assigned Team Lead before sharing a written Project Charter.',
+    q: 'How are students matched to an industry problem?',
+    a: 'Matching is reviewed manually by the IndustryBridge coordinator—never left to an unvetted algorithmic feed. We verify skill overlap, availability, and select a 1–4 student team with a designated Team Lead before sharing a written Project Charter.',
   },
   {
-    q: 'When do we commit or pay?',
-    a: 'Nothing starts until you review and click "Approve Charter" covering exact scope, exclusions, milestones, deliverables, and total INR fee. For this pilot stage, payments are settled offline via UPI/bank transfer after delivery and recorded with a reference number.',
+    q: 'When do businesses commit or pay?',
+    a: 'Nothing starts until the business reviews and clicks "Approve Charter" covering exact scope, exclusions, milestones, deliverables, and total INR fee. Pilot settlements are recorded cleanly with a payment reference number.',
   },
   {
-    q: 'How is business data kept confidential?',
-    a: 'Every project form includes confidentiality notes. Businesses can share anonymized customer/stockist IDs, and all charter agreements explicitly bind the assigned DGU student team to data confidentiality.',
+    q: 'How is proprietary business data kept confidential?',
+    a: 'Every project intake includes confidentiality notes. Businesses can share anonymized customer/stockist IDs, and every Project Charter binds the assigned student team to strict confidentiality.',
   },
   {
-    q: 'Who can join as a student?',
-    a: 'Currently open to DBS Global University (DGU) students, primarily MBA candidates across Finance, Marketing, Analytics, Operations, and HR. A valid @dgu.ac.in email is required at signup.',
+    q: 'Who can join IndustryBridge?',
+    a: 'Students can sign in with any valid Google account or email address, corporate partners can onboard to post briefs and discover talent, and faculty members can apply for verified academic collaboration access.',
   },
 ];
 
@@ -94,6 +210,8 @@ export function LandingPage({
   currentUser,
   publicStats,
   testimonials,
+  darkMode = false,
+  onToggleTheme,
   onNavigate,
 }: LandingPageProps) {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -115,6 +233,8 @@ export function LandingPage({
       ? '/admin'
       : currentUser.role === 'business'
       ? '/business'
+      : currentUser.role === 'faculty'
+      ? '/faculty'
       : '/student'
     : '/auth';
 
@@ -140,54 +260,63 @@ export function LandingPage({
   }
 
   return (
-    <div className="min-h-screen bg-white text-slate-900">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+    <div className="min-h-screen bg-[#F5F8FC] text-[#1E293B] dark:bg-[#0B1623] dark:text-slate-100">
+      {/* Top Bar Contract: 3 clean zones separated by gap-8 */}
+      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#10243A]/95 backdrop-blur border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
           <a
             href="#top"
             onClick={(e) => {
               e.preventDefault();
               onNavigate('/');
             }}
-            className="text-lg font-bold tracking-tight text-[#0F2D52] whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-lg font-bold tracking-tight text-[#10243A] dark:text-white whitespace-nowrap shrink-0"
           >
-            DGU IndustryBridge
+            <span className="w-8 h-8 rounded-lg bg-[#10243A] dark:bg-[#2563EB] text-white flex items-center justify-center text-xs font-extrabold tracking-wider">
+              IB
+            </span>
+            <span>DGU IndustryBridge</span>
           </a>
 
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-slate-600" aria-label="Primary">
-            <a href="#how-it-works" className="hover:text-[#0F2D52] transition-colors whitespace-nowrap shrink-0">
-              How It Works
+          <nav
+            className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600 dark:text-slate-300"
+            aria-label="Primary"
+          >
+            <a href="#about" className="hover:text-[#2563EB] dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+              About
             </a>
-            <a href="#project-types" className="hover:text-[#0F2D52] transition-colors whitespace-nowrap shrink-0">
-              Project Types
+            <a href="#stakeholders" className="hover:text-[#2563EB] dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+              Ecosystem
             </a>
-            <a href="#faq" className="hover:text-[#0F2D52] transition-colors whitespace-nowrap shrink-0">
+            <a href="#opportunities" className="hover:text-[#2563EB] dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
+              Opportunities
+            </a>
+            <a href="#faq" className="hover:text-[#2563EB] dark:hover:text-white transition-colors whitespace-nowrap shrink-0">
               FAQ
             </a>
-            <button
-              type="button"
-              onClick={() => onNavigate(dashboardRoute)}
-              className="hover:text-[#0F2D52] transition-colors whitespace-nowrap shrink-0"
-            >
-              {currentUser ? 'Dashboard' : 'Sign In'}
-            </button>
           </nav>
 
           <div className="flex items-center gap-3 shrink-0">
             <button
               type="button"
+              onClick={() => onNavigate(dashboardRoute)}
+              className="hidden md:inline-flex px-3.5 py-2 text-sm font-semibold text-[#10243A] dark:text-slate-200 hover:text-[#2563EB] dark:hover:text-white transition-colors whitespace-nowrap shrink-0"
+            >
+              {currentUser ? 'Open Portal' : 'Sign In'}
+            </button>
+            <button
+              type="button"
               onClick={() =>
                 onNavigate(currentUser?.role === 'business' ? '/business' : '/auth?role=business&intent=post')
               }
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0F2D52] rounded-lg hover:bg-[#173f73] transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-blue-700 transition-colors whitespace-nowrap shrink-0 shadow-sm"
             >
-              Post a Problem
+              <span>Partner With Us</span>
             </button>
             <button
               type="button"
               onClick={() => setMobileNavOpen(!mobileNavOpen)}
-              className="md:hidden p-2 rounded-lg text-slate-700 hover:bg-slate-100"
+              className="md:hidden p-2 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
               aria-label="Toggle navigation menu"
             >
               {mobileNavOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -196,26 +325,17 @@ export function LandingPage({
         </div>
 
         {mobileNavOpen && (
-          <div className="md:hidden border-t border-slate-200 bg-white px-4 py-4 space-y-3">
-            <a
-              href="#how-it-works"
-              onClick={() => setMobileNavOpen(false)}
-              className="block text-sm font-medium text-slate-700 py-1.5"
-            >
-              How It Works
+          <div className="md:hidden border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#10243A] px-4 py-4 space-y-3">
+            <a href="#about" onClick={() => setMobileNavOpen(false)} className="block text-sm font-medium py-1.5">
+              About
             </a>
-            <a
-              href="#project-types"
-              onClick={() => setMobileNavOpen(false)}
-              className="block text-sm font-medium text-slate-700 py-1.5"
-            >
-              Project Types
+            <a href="#stakeholders" onClick={() => setMobileNavOpen(false)} className="block text-sm font-medium py-1.5">
+              Ecosystem
             </a>
-            <a
-              href="#faq"
-              onClick={() => setMobileNavOpen(false)}
-              className="block text-sm font-medium text-slate-700 py-1.5"
-            >
+            <a href="#opportunities" onClick={() => setMobileNavOpen(false)} className="block text-sm font-medium py-1.5">
+              Opportunities
+            </a>
+            <a href="#faq" onClick={() => setMobileNavOpen(false)} className="block text-sm font-medium py-1.5">
               FAQ
             </a>
             <div className="pt-2 flex flex-col gap-2">
@@ -225,9 +345,9 @@ export function LandingPage({
                   setMobileNavOpen(false);
                   onNavigate(dashboardRoute);
                 }}
-                className="w-full px-4 py-2.5 text-sm font-medium text-[#0F2D52] border border-slate-300 rounded-lg"
+                className="w-full px-4 py-2.5 text-sm font-semibold text-[#10243A] dark:text-white border border-slate-300 dark:border-slate-700 rounded-lg"
               >
-                {currentUser ? 'Open Dashboard' : 'Sign In'}
+                {currentUser ? 'Open Portal' : 'Sign In'}
               </button>
               <button
                 type="button"
@@ -235,50 +355,59 @@ export function LandingPage({
                   setMobileNavOpen(false);
                   onNavigate('/auth?role=business&intent=post');
                 }}
-                className="w-full px-4 py-2.5 text-sm font-medium text-white bg-[#0F2D52] rounded-lg"
+                className="w-full px-4 py-2.5 text-sm font-semibold text-white bg-[#2563EB] rounded-lg"
               >
-                Post a Problem
+                Partner With Us
               </button>
             </div>
           </div>
         )}
       </header>
 
-      {/* Hero Section */}
-      <section id="top" className="border-b border-slate-200 bg-slate-50/70">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-stretch">
-          <div className="lg:col-span-7 flex flex-col justify-center">
-            <p className="text-xs font-medium text-teal-700 tracking-wide mb-3">
-              DBS Global University · Selaqui &amp; Dehradun SME Network
+      {/* A. Hero Section */}
+      <section
+        id="top"
+        className="relative overflow-hidden bg-gradient-to-br from-[#10243A] via-[#132E4B] to-[#0D3B4C] text-white"
+      >
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+          <motion.div
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45 }}
+            className="lg:col-span-6"
+          >
+            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[#5EEAD4] mb-4">
+              Bridging Education with Industry
             </p>
-            <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-slate-900 leading-[1.12] [text-wrap:balance]">
-              Real business problems. Real student talent. Structured outcomes.
+            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-white leading-[1.1] [text-wrap:balance]">
+              Where Academic Potential Meets Industry Opportunity.
             </h1>
-            <p className="mt-5 text-base sm:text-lg text-slate-600 leading-relaxed max-w-2xl">
-              DGU IndustryBridge pairs owner-led SMEs in Selaqui and nearby Dehradun with
-              hand-matched DGU MBA student teams for 1–4 week, fixed-scope projects in market
-              research, sales analysis, financial modeling, and Excel/Power BI dashboards.
+            <p className="mt-5 text-base sm:text-lg text-slate-200 leading-relaxed max-w-xl">
+              Empowering students, connecting universities and helping businesses discover the talent of tomorrow.
+            </p>
+            <p className="mt-3 text-sm text-slate-300 leading-relaxed max-w-xl">
+              Connecting academic talent, industry opportunities and future-ready careers through one collaborative ecosystem.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
               <button
                 type="button"
                 onClick={() =>
-                  onNavigate(currentUser?.role === 'business' ? '/business' : '/auth?role=business&intent=post')
+                  onNavigate(currentUser ? dashboardRoute : '/auth?role=student')
                 }
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#0F2D52] rounded-lg hover:bg-[#173f73] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-blue-500 transition-colors shadow-lg shadow-blue-950/30 whitespace-nowrap"
               >
-                <span>Post a Problem</span>
+                <span>Explore Opportunities</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
               <button
                 type="button"
                 onClick={() =>
-                  onNavigate(currentUser?.role === 'student' ? '/student' : '/auth?role=student')
+                  onNavigate(currentUser?.role === 'business' ? '/business' : '/auth?role=business&intent=post')
                 }
-                className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-[#0F2D52] bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-white/10 border border-white/25 rounded-lg hover:bg-white/20 transition-colors whitespace-nowrap"
               >
-                <span>Join as a Student</span>
+                <span>Partner With Us</span>
               </button>
               <button
                 type="button"
@@ -286,214 +415,346 @@ export function LandingPage({
                   setBookingStatus('idle');
                   setBookingOpen(true);
                 }}
-                className="inline-flex items-center gap-2 px-4 py-3 text-sm font-medium text-teal-800 hover:text-teal-950 underline underline-offset-4 whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-3 py-2 text-sm font-medium text-[#5EEAD4] hover:text-white underline underline-offset-4 whitespace-nowrap"
               >
                 <Calendar className="w-4 h-4" aria-hidden="true" />
-                <span>Book a 15-minute discussion</span>
+                <span>Book 15-min discussion</span>
               </button>
             </div>
-          </div>
+          </motion.div>
 
-          {/* Right Column: Structured Charter Preview Card */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between">
-            <div>
-              <p className="text-xs font-medium text-slate-500">
-                Sample Pilot Structure · Selaqui Industrial Area
-              </p>
-              <h2 className="mt-2 text-lg font-bold text-slate-900">
-                How every pilot stays predictable
-              </h2>
-              <div className="mt-5 space-y-4 divide-y divide-slate-100">
-                <div className="pt-1 flex items-baseline justify-between gap-4">
-                  <span className="text-sm text-slate-600">Typical Pilot Budget</span>
-                  <span className="text-base font-mono font-semibold text-slate-900 tabular-nums">
-                    ₹4,500 – ₹6,500
-                  </span>
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1 }}
+            className="lg:col-span-6"
+          >
+            <div className="relative rounded-2xl overflow-hidden shadow-2xl border border-white/15 bg-[#10243A]">
+              <img
+                src="/src/assets/images/hero_industrybridge_1795673848025.jpg"
+                alt="University students collaborating with corporate professionals in a modern innovation workspace"
+                referrerPolicy="no-referrer"
+                className="w-full aspect-[16/10] object-cover"
+              />
+              <div className="bg-[#10243A]/95 border-t border-white/10 px-6 py-4 grid grid-cols-3 gap-4 text-center">
+                <div>
+                  <p className="text-xl sm:text-2xl font-bold font-mono text-white tabular-nums">
+                    {publicStats.partnerBusinesses}+
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5">Industry Partners</p>
                 </div>
-                <div className="pt-4 flex items-baseline justify-between gap-4">
-                  <span className="text-sm text-slate-600">Project Duration</span>
-                  <span className="text-base font-mono font-semibold text-slate-900 tabular-nums">
-                    1 – 4 Weeks
-                  </span>
+                <div className="border-x border-white/10">
+                  <p className="text-xl sm:text-2xl font-bold font-mono text-[#5EEAD4] tabular-nums">
+                    {publicStats.activeStudents}+
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5">Active Student Talent</p>
                 </div>
-                <div className="pt-4 flex items-baseline justify-between gap-4">
-                  <span className="text-sm text-slate-600">Matching Method</span>
-                  <span className="text-sm font-semibold text-teal-700">
-                    Manual Team Selection + Lead
-                  </span>
-                </div>
-                <div className="pt-4 flex items-baseline justify-between gap-4">
-                  <span className="text-sm text-slate-600">Scope Lock</span>
-                  <span className="text-sm font-semibold text-slate-900">
-                    Written Project Charter
-                  </span>
+                <div>
+                  <p className="text-xl sm:text-2xl font-bold font-mono text-white tabular-nums">
+                    {publicStats.projectsCompletedOrActive}
+                  </p>
+                  <p className="text-[11px] text-slate-300 mt-0.5">Structured Pilots</p>
                 </div>
               </div>
             </div>
+          </motion.div>
+        </div>
+      </section>
 
-            <div className="mt-6 pt-4 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500 tabular-nums">
-              <span>{publicStats.partnerBusinesses} local SMEs</span>
-              <span aria-hidden="true">·</span>
-              <span>{publicStats.activeStudents} vetted DGU students</span>
-              <span aria-hidden="true">·</span>
-              <span>{publicStats.projectsCompletedOrActive} pilot projects</span>
+      {/* B. About IndustryBridge */}
+      <section id="about" className="bg-white dark:bg-[#0F1E32] border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-7">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F9D92]">
+              About DGU IndustryBridge
+            </p>
+            <h2 className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight text-[#10243A] dark:text-white [text-wrap:balance]">
+              One Unified Ecosystem for Academic Talent &amp; Industry Execution
+            </h2>
+            <p className="mt-4 text-base text-slate-600 dark:text-slate-300 leading-relaxed">
+              DGU IndustryBridge transforms traditional campus-to-corporate engagement into structured,
+              outcome-driven collaboration. Instead of unvetted resumes or fragmented internships,
+              businesses submit real operational challenges, faculty guide methodology, and vetted student
+              teams deliver measurable outcomes under written Project Charters.
+            </p>
+            <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-5 border-t border-slate-200 dark:border-slate-800 pt-6">
+              <div>
+                <p className="text-sm font-bold text-[#10243A] dark:text-white">Written Charters</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Clear scope, milestones, deliverables, and transparent INR fees before work begins.
+                </p>
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#10243A] dark:text-white">Curated Matching</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Coordinators assemble 1–4 member squads with an accountable Team Lead.
+                </p>
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#10243A] dark:text-white">Verified Outcomes</p>
+                <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
+                  Deliverable reviews, NPS scoring, and direct recruiter visibility for top talent.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-5 bg-[#F5F8FC] dark:bg-[#10243A] border border-slate-200 dark:border-slate-700 rounded-2xl p-6 sm:p-8 space-y-5">
+            <h3 className="text-lg font-bold text-[#10243A] dark:text-white">
+              Enterprise Engagement Standards
+            </h3>
+            <div className="space-y-4 divide-y divide-slate-200 dark:divide-slate-800">
+              <div className="pt-1 flex items-baseline justify-between gap-4">
+                <span className="text-sm text-slate-600 dark:text-slate-300">Typical Pilot Budget</span>
+                <span className="text-base font-mono font-semibold text-[#10243A] dark:text-white tabular-nums">
+                  ₹4,500 – ₹7,000
+                </span>
+              </div>
+              <div className="pt-4 flex items-baseline justify-between gap-4">
+                <span className="text-sm text-slate-600 dark:text-slate-300">Project Turnaround</span>
+                <span className="text-base font-mono font-semibold text-[#10243A] dark:text-white tabular-nums">
+                  1 – 4 Weeks
+                </span>
+              </div>
+              <div className="pt-4 flex items-baseline justify-between gap-4">
+                <span className="text-sm text-slate-600 dark:text-slate-300">Student Payout Share</span>
+                <span className="text-base font-mono font-semibold text-[#0F9D92] tabular-nums">
+                  80% Direct Team Payout
+                </span>
+              </div>
+              <div className="pt-4 flex items-baseline justify-between gap-4">
+                <span className="text-sm text-slate-600 dark:text-slate-300">Governance</span>
+                <span className="text-sm font-semibold text-[#2563EB] dark:text-blue-400">
+                  Charter + Confidentiality Lock
+                </span>
+              </div>
             </div>
           </div>
         </div>
       </section>
 
-      {/* How It Works */}
-      <section id="how-it-works" className="max-w-6xl mx-auto px-4 sm:px-6 py-16">
+      {/* C. Four Stakeholder Cards */}
+      <section id="stakeholders" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
         <div className="max-w-2xl">
-          <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            Built for busy business owners and practical MBA learners
+          <p className="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
+            Connected Ecosystem
+          </p>
+          <h2 className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight text-[#10243A] dark:text-white">
+            Built for Every Stakeholder in Academia &amp; Industry
           </h2>
-          <p className="mt-3 text-slate-600">
-            No endless freelance bidding or unvetted resumes. One coordinator defines the scope,
-            assigns a focused DGU team, and tracks every milestone.
+          <p className="mt-3 text-slate-600 dark:text-slate-300">
+            Dedicated role-based portals empower students, corporate recruiters, university administrators, and faculty mentors.
           </p>
         </div>
 
-        <div className="mt-10 grid grid-cols-1 md:grid-cols-2 gap-8">
-          <div className="border border-slate-200 rounded-xl p-6 bg-white">
-            <h3 className="text-lg font-bold text-[#0F2D52]">For Businesses (Selaqui &amp; Dehradun)</h3>
-            <ol className="mt-5 space-y-4">
-              <li className="flex gap-3">
-                <span className="font-mono text-xs font-semibold text-teal-700 pt-0.5">01.</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Describe one specific problem</p>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    Share your goal, timeline (1–4 weeks), data availability, and comfort budget in under 3 minutes.
-                  </p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="font-mono text-xs font-semibold text-teal-700 pt-0.5">02.</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Approve the written Project Charter</p>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    Review the assigned student team, deliverables, milestone dates, and exact INR fee before work starts.
-                  </p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="font-mono text-xs font-semibold text-teal-700 pt-0.5">03.</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Review deliverables &amp; share feedback</p>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    Approve the final Excel, PDF, or presentation deliverable or request revisions right inside your dashboard.
-                  </p>
-                </div>
-              </li>
-            </ol>
-          </div>
-
-          <div className="border border-slate-200 rounded-xl p-6 bg-white">
-            <h3 className="text-lg font-bold text-[#0F2D52]">For DGU Students</h3>
-            <ol className="mt-5 space-y-4">
-              <li className="flex gap-3">
-                <span className="font-mono text-xs font-semibold text-teal-700 pt-0.5">01.</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Build your verified @dgu.ac.in profile</p>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    List your skills (Finance, Excel, Power BI, Market Research), proficiency levels, and weekly hours.
-                  </p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="font-mono text-xs font-semibold text-teal-700 pt-0.5">02.</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Accept matched team invitations</p>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    Work in small 1–4 person squads with a designated Team Lead and a clear milestone charter.
-                  </p>
-                </div>
-              </li>
-              <li className="flex gap-3">
-                <span className="font-mono text-xs font-semibold text-teal-700 pt-0.5">03.</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">Deliver real outcomes &amp; earn payout</p>
-                  <p className="text-sm text-slate-600 mt-0.5">
-                    Upload structured deliverables, receive client feedback, and receive 80% of the agreed project fee.
-                  </p>
-                </div>
-              </li>
-            </ol>
-          </div>
-        </div>
-      </section>
-
-      {/* Example Project Types */}
-      <section id="project-types" className="border-y border-slate-200 bg-slate-50/70">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-            <div>
-              <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                Example Project Scopes
-              </h2>
-              <p className="mt-2 text-slate-600 max-w-2xl">
-                Focused, non-regulated business work designed for 1–4 week turnarounds.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('/auth?role=business&intent=post')}
-              className="text-sm font-semibold text-[#0F2D52] hover:text-teal-700 inline-flex items-center gap-1.5 whitespace-nowrap"
-            >
-              <span>Submit a custom scope</span>
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {EXAMPLE_PROJECTS.map((item) => (
+        <div className="mt-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {STAKEHOLDERS.map((item) => {
+            const Icon = item.Icon;
+            return (
               <div
-                key={item.code}
-                className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col justify-between"
+                key={item.id}
+                className="group bg-white dark:bg-[#10243A] border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm hover:shadow-lg transition-all flex flex-col justify-between"
               >
                 <div>
-                  <span className="text-xs font-mono font-semibold text-teal-700">
-                    {item.code}.
-                  </span>
-                  <h3 className="mt-1 text-base font-bold text-slate-900">{item.title}</h3>
-                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">{item.scope}</p>
+                  <div className="overflow-hidden bg-slate-200 dark:bg-slate-800">
+                    <img
+                      src={item.image}
+                      alt={item.alt}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
+                      className="w-full aspect-[4/3] object-cover group-hover:scale-[1.03] transition-transform duration-300"
+                    />
+                  </div>
+                  <div className="p-5">
+                    <div className="flex items-center gap-2 text-[#2563EB] dark:text-blue-400 mb-2">
+                      <Icon className="w-4 h-4" aria-hidden="true" />
+                      <h3 className="text-lg font-bold text-[#10243A] dark:text-white">{item.title}</h3>
+                    </div>
+                    <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {item.description}
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-5 pt-3 border-t border-slate-100 text-xs font-mono text-slate-500 tabular-nums">
-                  {item.timeline}
-                </p>
+
+                <div className="px-5 pb-5 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(item.route)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#10243A] dark:text-white bg-[#F5F8FC] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-[#10243A] hover:text-white dark:hover:bg-[#2563EB] transition-colors"
+                  >
+                    <span>Explore {item.title}</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
-            ))}
+            );
+          })}
+        </div>
+      </section>
+
+      {/* D. How IndustryBridge Works */}
+      <section className="bg-[#10243A] text-white py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#5EEAD4]">
+              How IndustryBridge Works
+            </p>
+            <h2 className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight text-white">
+              Four Steps from Academic Potential to Industry Impact
+            </h2>
+          </div>
+
+          <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {WORKFLOW_STEPS.map((s) => {
+              const Icon = s.Icon;
+              return (
+                <div
+                  key={s.step}
+                  className="bg-white/5 border border-white/10 rounded-2xl p-6 flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-4">
+                      <span className="text-xs font-mono font-bold text-[#5EEAD4]">{s.step}</span>
+                      <Icon className="w-5 h-5 text-blue-300" aria-hidden="true" />
+                    </div>
+                    <h3 className="text-lg font-bold text-white">{s.title}</h3>
+                    <p className="mt-2 text-sm text-slate-300 leading-relaxed">{s.body}</p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </section>
 
-      {/* Pilot Evidence / Testimonials */}
-      {testimonials.length > 0 && (
-        <section className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
-          <h2 className="text-xl sm:text-2xl font-bold text-slate-900">Early Pilot Feedback</h2>
-          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
-            {testimonials.map((t) => (
-              <div key={t.id} className="border border-slate-200 rounded-xl p-6 bg-white">
-                <p className="text-slate-700 text-base leading-relaxed">“{t.testimonial}”</p>
-                <div className="mt-4 flex items-center gap-2 text-xs text-slate-500">
-                  <span className="font-semibold text-slate-900">{t.businessName}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="tabular-nums">Usefulness {t.usefulness}/5</span>
-                  <span aria-hidden="true">·</span>
-                  <span>{t.onTime ? 'Delivered on time' : 'Completed'}</span>
-                </div>
-              </div>
-            ))}
+      {/* E. Opportunities & Project Scopes */}
+      <section id="opportunities" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-20">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider text-[#0F9D92]">
+              Opportunities
+            </p>
+            <h2 className="mt-2 text-2xl sm:text-4xl font-bold tracking-tight text-[#10243A] dark:text-white">
+              Projects, Mentorship, Workshops &amp; Recruitment
+            </h2>
+            <p className="mt-2 text-slate-600 dark:text-slate-300 max-w-2xl">
+              Every engagement builds verifiable skills for students and real operational ROI for businesses.
+            </p>
           </div>
-        </section>
-      )}
+          <button
+            type="button"
+            onClick={() => onNavigate('/auth?role=business&intent=post')}
+            className="text-sm font-semibold text-[#2563EB] dark:text-blue-400 hover:underline inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span>Submit a business problem</span>
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {OPPORTUNITY_PILLARS.map((op) => {
+            const Icon = op.Icon;
+            return (
+              <div
+                key={op.title}
+                className="bg-white dark:bg-[#10243A] border border-slate-200 dark:border-slate-800 rounded-2xl p-6 shadow-sm flex flex-col justify-between"
+              >
+                <div>
+                  <div className="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/60 text-[#2563EB] dark:text-blue-400 flex items-center justify-center mb-4">
+                    <Icon className="w-5 h-5" aria-hidden="true" />
+                  </div>
+                  <h3 className="text-base font-bold text-[#10243A] dark:text-white">{op.title}</h3>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {op.detail}
+                  </p>
+                </div>
+                <p className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs font-mono font-semibold text-[#0F9D92]">
+                  {op.metric}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Example Scopes Grid */}
+        <div className="mt-12 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {EXAMPLE_PROJECTS.map((item) => (
+            <div
+              key={item.code}
+              className="bg-white dark:bg-[#10243A] border border-slate-200 dark:border-slate-800 rounded-xl p-6 flex flex-col justify-between"
+            >
+              <div>
+                <span className="text-xs font-mono font-semibold text-[#0F9D92]">{item.code}.</span>
+                <h3 className="mt-1 text-base font-bold text-[#10243A] dark:text-white">{item.title}</h3>
+                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{item.scope}</p>
+              </div>
+              <p className="mt-5 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                {item.timeline}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      {/* F. Industry Collaboration & G. Career Development */}
+      <section className="bg-white dark:bg-[#0F1E32] border-y border-slate-200 dark:border-slate-800 py-16 sm:py-20">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+          <div className="lg:col-span-6">
+            <div className="rounded-2xl overflow-hidden shadow-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900">
+              <img
+                src="/src/assets/images/collaboration_showcase_1795673848945.jpg"
+                alt="University-industry networking conference and executive project presentation event"
+                referrerPolicy="no-referrer"
+                loading="lazy"
+                className="w-full aspect-[16/10] object-cover"
+              />
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-6">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wider text-[#2563EB]">
+                Industry Collaboration &amp; Career Development
+              </p>
+              <h2 className="mt-2 text-2xl sm:text-3xl font-bold tracking-tight text-[#10243A] dark:text-white">
+                Turning Classroom Capability into Corporate Proof
+              </h2>
+              <p className="mt-3 text-slate-600 dark:text-slate-300 leading-relaxed">
+                Students build verified skill readiness scores across Finance, Marketing, Power BI, and Operations while businesses test real execution before making full-time hiring commitments.
+              </p>
+            </div>
+
+            {testimonials.length > 0 && (
+              <div className="space-y-4">
+                {testimonials.map((t) => (
+                  <div
+                    key={t.id}
+                    className="bg-[#F5F8FC] dark:bg-[#10243A] border border-slate-200 dark:border-slate-700 rounded-xl p-5"
+                  >
+                    <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
+                      “{t.testimonial}”
+                    </p>
+                    <div className="mt-3 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                      <span className="font-semibold text-[#10243A] dark:text-white">{t.businessName}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums">Usefulness {t.usefulness}/5</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{t.onTime ? 'Delivered on time' : 'Completed'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* FAQ Section */}
       <section id="faq" className="max-w-4xl mx-auto px-4 sm:px-6 py-16">
-        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+        <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#10243A] dark:text-white">
           Frequently Asked Questions
         </h2>
-        <div className="mt-8 divide-y divide-slate-200 border-y border-slate-200">
+        <div className="mt-8 divide-y divide-slate-200 dark:divide-slate-800 border-y border-slate-200 dark:border-slate-800">
           {FAQS.map((item, idx) => {
             const isOpen = openFaq === idx;
             return (
@@ -504,7 +765,7 @@ export function LandingPage({
                   className="w-full flex items-center justify-between gap-4 text-left py-1"
                   aria-expanded={isOpen}
                 >
-                  <span className="text-base font-semibold text-slate-900">{item.q}</span>
+                  <span className="text-base font-semibold text-[#10243A] dark:text-white">{item.q}</span>
                   {isOpen ? (
                     <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
                   ) : (
@@ -512,7 +773,9 @@ export function LandingPage({
                   )}
                 </button>
                 {isOpen && (
-                  <p className="mt-2 text-sm text-slate-600 leading-relaxed pr-8">{item.a}</p>
+                  <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed pr-8">
+                    {item.a}
+                  </p>
                 )}
               </div>
             );
@@ -520,48 +783,88 @@ export function LandingPage({
         </div>
       </section>
 
-      {/* Quiet Footer */}
-      <footer className="border-t border-slate-200 bg-slate-50">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      {/* H. Final CTA Section */}
+      <section className="bg-gradient-to-r from-[#10243A] to-[#173B61] text-white py-16">
+        <div className="max-w-5xl mx-auto px-4 sm:px-6 text-center">
+          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+            Build the Future Together.
+          </h2>
+          <p className="mt-3 text-base text-slate-200 max-w-2xl mx-auto">
+            Join DGU IndustryBridge to connect academic talent, faculty expertise, and high-growth industry partners in one collaborative platform.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+            <button
+              type="button"
+              onClick={() => onNavigate(currentUser ? dashboardRoute : '/auth?role=student')}
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-blue-500 transition-colors"
+            >
+              <span>Explore Opportunities</span>
+              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('/auth?role=business&intent=post')}
+              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#10243A] bg-white rounded-lg hover:bg-slate-100 transition-colors"
+            >
+              <span>Partner With Us</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Enterprise Footer */}
+      <footer className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0B1623]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
           <div>
-            <p className="text-sm font-bold text-[#0F2D52]">DGU IndustryBridge</p>
-            <p className="text-xs text-slate-500 mt-1">
-              Selaqui &amp; Dehradun SME Project Exchange · DBS Global University
+            <p className="text-sm font-bold text-[#10243A] dark:text-white">DGU IndustryBridge</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+              Bridging Education with Industry · Selaqui &amp; Dehradun Ecosystem
             </p>
           </div>
-          <div className="flex items-center gap-6 text-xs font-medium text-slate-600">
-            <button type="button" onClick={() => setBookingOpen(true)} className="hover:text-[#0F2D52]">
+          <div className="flex flex-wrap items-center gap-5 text-xs font-medium text-slate-600 dark:text-slate-300">
+            <button type="button" onClick={() => setBookingOpen(true)} className="hover:text-[#2563EB]">
               Book 15-min discussion
             </button>
-            <button type="button" onClick={() => onNavigate('/auth')} className="hover:text-[#0F2D52]">
+            <button type="button" onClick={() => onNavigate('/auth')} className="hover:text-[#2563EB]">
               Portal Sign In
             </button>
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+                aria-label="Toggle color theme"
+              >
+                {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+                <span>{darkMode ? 'Light' : 'Dark'}</span>
+              </button>
+            )}
           </div>
         </div>
       </footer>
 
       {/* 15-Minute Discovery Booking Modal */}
       {bookingOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-center justify-center p-4">
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby="booking-modal-title"
-            className="bg-white border border-slate-200 rounded-xl max-w-lg w-full p-6 shadow-xl"
+            className="bg-white dark:bg-[#10243A] border border-slate-200 dark:border-slate-700 rounded-xl max-w-lg w-full p-6 shadow-xl"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
-                <h2 id="booking-modal-title" className="text-lg font-bold text-slate-900">
+                <h2 id="booking-modal-title" className="text-lg font-bold text-slate-900 dark:text-white">
                   Book a 15-minute discussion
                 </h2>
-                <p className="text-sm text-slate-600 mt-1">
-                  Identify one business problem that could be solved through a short-term DGU student project.
+                <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+                  Identify one business problem that could be solved through a short-term student project.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setBookingOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
                 aria-label="Close booking dialog"
               >
                 <X className="w-5 h-5" />
@@ -569,18 +872,18 @@ export function LandingPage({
             </div>
 
             {bookingStatus === 'success' ? (
-              <div className="mt-6 p-5 bg-teal-50 border border-teal-200 rounded-lg">
-                <div className="flex items-center gap-2 text-teal-800 font-semibold text-sm">
+              <div className="mt-6 p-5 bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800 rounded-lg">
+                <div className="flex items-center gap-2 text-teal-800 dark:text-teal-300 font-semibold text-sm">
                   <CheckCircle2 className="w-5 h-5" aria-hidden="true" />
                   <span>Discussion request received</span>
                 </div>
-                <p className="mt-2 text-sm text-teal-900">
-                  Our IndustryBridge coordinator will message you on WhatsApp or phone to confirm your 15-minute slot.
+                <p className="mt-2 text-sm text-teal-900 dark:text-teal-200">
+                  Our IndustryBridge coordinator will reach out on WhatsApp or phone to confirm your 15-minute slot.
                 </p>
                 <button
                   type="button"
                   onClick={() => setBookingOpen(false)}
-                  className="mt-4 px-4 py-2 text-sm font-medium text-white bg-[#0F2D52] rounded-lg"
+                  className="mt-4 px-4 py-2 text-sm font-medium text-white bg-[#10243A] rounded-lg"
                 >
                   Done
                 </button>
@@ -594,7 +897,7 @@ export function LandingPage({
                 )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="bk-biz">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="bk-biz">
                       Business Name
                     </label>
                     <input
@@ -602,12 +905,12 @@ export function LandingPage({
                       required
                       value={bookingForm.businessName}
                       onChange={(e) => setBookingForm({ ...bookingForm, businessName: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2D52]"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
                       placeholder="e.g. Doon Precision Packaging"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="bk-contact">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="bk-contact">
                       Your Name
                     </label>
                     <input
@@ -615,14 +918,14 @@ export function LandingPage({
                       required
                       value={bookingForm.contactName}
                       onChange={(e) => setBookingForm({ ...bookingForm, contactName: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2D52]"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
                       placeholder="Owner or Manager"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="bk-phone">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="bk-phone">
                       Phone / WhatsApp
                     </label>
                     <input
@@ -630,12 +933,12 @@ export function LandingPage({
                       required
                       value={bookingForm.phone}
                       onChange={(e) => setBookingForm({ ...bookingForm, phone: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2D52]"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
                       placeholder="+91 98..."
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="bk-email">
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="bk-email">
                       Email
                     </label>
                     <input
@@ -644,20 +947,20 @@ export function LandingPage({
                       required
                       value={bookingForm.email}
                       onChange={(e) => setBookingForm({ ...bookingForm, email: e.target.value })}
-                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2D52]"
+                      className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
                       placeholder="you@company.in"
                     />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="bk-slot">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="bk-slot">
                     Preferred Call Window
                   </label>
                   <select
                     id="bk-slot"
                     value={bookingForm.preferredSlot}
                     onChange={(e) => setBookingForm({ ...bookingForm, preferredSlot: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2D52]"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
                   >
                     <option>Weekday Morning (10:30 AM – 1:00 PM)</option>
                     <option>Weekday Afternoon (2:30 PM – 5:00 PM)</option>
@@ -665,7 +968,7 @@ export function LandingPage({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1" htmlFor="bk-topic">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1" htmlFor="bk-topic">
                     Brief Problem Topic (optional)
                   </label>
                   <textarea
@@ -673,7 +976,7 @@ export function LandingPage({
                     rows={2}
                     value={bookingForm.topic}
                     onChange={(e) => setBookingForm({ ...bookingForm, topic: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#0F2D52]"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 dark:bg-slate-900 rounded-lg"
                     placeholder="e.g. Monthly distributor sales sheet consolidation"
                   />
                 </div>
@@ -681,14 +984,14 @@ export function LandingPage({
                   <button
                     type="button"
                     onClick={() => setBookingOpen(false)}
-                    className="px-4 py-2 text-sm font-medium text-slate-700 border border-slate-300 rounded-lg hover:bg-slate-50"
+                    className="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={bookingStatus === 'submitting'}
-                    className="px-4 py-2 text-sm font-semibold text-white bg-[#0F2D52] rounded-lg hover:bg-[#173f73] disabled:opacity-50"
+                    className="px-4 py-2 text-sm font-semibold text-white bg-[#2563EB] rounded-lg hover:bg-blue-700 disabled:opacity-50"
                   >
                     {bookingStatus === 'submitting' ? 'Sending...' : 'Confirm Booking'}
                   </button>

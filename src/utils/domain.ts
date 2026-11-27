@@ -77,15 +77,13 @@ export function formatINR(amount: number): string {
   }).format(safe);
 }
 
-export function validateStudentEmail(email: string): boolean {
-  const trimmed = email.trim().toLowerCase();
-  const parts = trimmed.split('@');
-  if (parts.length !== 2) return false;
-  return parts[0].length > 0 && parts[1] === 'dgu.ac.in';
-}
-
 export function validateEmailFormat(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
+// Allows any valid email (including @gmail.com and @dgu.ac.in) for student onboarding
+export function validateStudentEmail(email: string): boolean {
+  return validateEmailFormat(email);
 }
 
 export function getStatusIndex(status: ProjectStatus): number {
@@ -200,6 +198,154 @@ export function filterStudents(
     }
     return true;
   });
+}
+
+export function calculateStudentProfileCompletion(student: StudentProfile | undefined): {
+  pct: number;
+  missingFields: string[];
+} {
+  if (!student) {
+    return { pct: 0, missingFields: ['Complete student onboarding'] };
+  }
+  const checks: { label: string; ok: boolean }[] = [
+    { label: 'Full name', ok: Boolean(student.name.trim()) },
+    { label: 'Enrollment number', ok: Boolean(student.enrollmentNumber.trim()) && student.enrollmentNumber !== 'DGU-NEW' },
+    { label: 'Program & batch', ok: Boolean(student.programBatch.trim()) },
+    { label: 'Phone / WhatsApp', ok: Boolean(student.phone.trim()) },
+    { label: 'At least 3 skills', ok: student.skills.length >= 3 },
+    { label: 'Past projects summary', ok: student.pastProjects.trim().length >= 15 },
+    { label: 'Portfolio or LinkedIn URL', ok: Boolean(student.portfolioUrl.trim()) },
+    { label: 'Weekly availability hours', ok: student.weeklyHours > 0 },
+  ];
+  const passed = checks.filter((c) => c.ok).length;
+  return {
+    pct: Math.round((passed / checks.length) * 100),
+    missingFields: checks.filter((c) => !c.ok).map((c) => c.label),
+  };
+}
+
+export function calculateStudentSkillScore(student: StudentProfile | undefined): {
+  score: number;
+  tier: string;
+  advancedCount: number;
+  intermediateCount: number;
+} {
+  if (!student || student.skills.length === 0) {
+    return { score: 0, tier: 'Getting Started', advancedCount: 0, intermediateCount: 0 };
+  }
+  const advancedCount = student.skills.filter((s) => s.proficiency === 'Advanced').length;
+  const intermediateCount = student.skills.filter((s) => s.proficiency === 'Intermediate').length;
+  const skillPoints = student.skills.reduce(
+    (sum, s) => sum + (PROFICIENCY_SCORE[s.proficiency] ?? 1) * 10,
+    0
+  );
+  const experienceBonus = student.pastProjects.trim().length > 20 ? 12 : 0;
+  const portfolioBonus = student.portfolioUrl.trim() ? 8 : 0;
+  const availabilityBonus = student.availabilityStatus === 'Available' ? 5 : 0;
+  const rawScore = Math.min(100, Math.round(skillPoints * 0.75 + experienceBonus + portfolioBonus + availabilityBonus));
+  const tier =
+    rawScore >= 85
+      ? 'Industry Ready'
+      : rawScore >= 65
+      ? 'Project Verified'
+      : rawScore >= 40
+      ? 'Developing Talent'
+      : 'Getting Started';
+  return { score: rawScore, tier, advancedCount, intermediateCount };
+}
+
+export interface RecommendedOpportunity {
+  project: Project;
+  matchPct: number;
+  matchedSkills: string[];
+}
+
+export function getRecommendedProjectsForStudent(
+  student: StudentProfile | undefined,
+  projects: Project[]
+): RecommendedOpportunity[] {
+  const openProjects = projects.filter((p) =>
+    ['Submitted', 'Under Review', 'Matched', 'In Progress'].includes(p.status)
+  );
+  if (!student) {
+    return openProjects.map((project) => ({ project, matchPct: 50, matchedSkills: [] }));
+  }
+
+  const stuSkills = student.skills.map((s) => s.name.trim().toLowerCase());
+  return openProjects
+    .map((project) => {
+      const matchedSkills: string[] = [];
+      for (const req of project.requiredSkills) {
+        const norm = req.trim().toLowerCase();
+        if (stuSkills.some((s) => s === norm || s.includes(norm) || norm.includes(s))) {
+          matchedSkills.push(req);
+        }
+      }
+      const denom = Math.max(1, project.requiredSkills.length);
+      const matchPct = Math.min(100, Math.round((matchedSkills.length / denom) * 100));
+      return { project, matchPct, matchedSkills };
+    })
+    .sort((a, b) => b.matchPct - a.matchPct);
+}
+
+export function getCategoryDistribution(projects: Project[]): { name: string; value: number }[] {
+  const counts = new Map<string, number>();
+  for (const p of projects) {
+    counts.set(p.category, (counts.get(p.category) || 0) + 1);
+  }
+  return Array.from(counts.entries())
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value);
+}
+
+export function getSkillDemandStats(
+  projects: Project[],
+  students: StudentProfile[]
+): { skill: string; projectDemand: number; studentSupply: number }[] {
+  const demandMap = new Map<string, number>();
+  const supplyMap = new Map<string, number>();
+
+  for (const p of projects) {
+    for (const sk of p.requiredSkills) {
+      demandMap.set(sk, (demandMap.get(sk) || 0) + 1);
+    }
+  }
+  for (const st of students) {
+    for (const sk of st.skills) {
+      supplyMap.set(sk.name, (supplyMap.get(sk.name) || 0) + 1);
+    }
+  }
+
+  const allSkills = new Set([...demandMap.keys(), ...supplyMap.keys()]);
+  return Array.from(allSkills)
+    .map((skill) => ({
+      skill,
+      projectDemand: demandMap.get(skill) || 0,
+      studentSupply: supplyMap.get(skill) || 0,
+    }))
+    .sort((a, b) => b.projectDemand + b.studentSupply - (a.projectDemand + a.studentSupply))
+    .slice(0, 7);
+}
+
+export function getWeeklyProjectTrends(projects: Project[]): { week: string; projects: number; activeOrPaid: number }[] {
+  const buckets = [
+    { week: 'Wk 1 (Oct 25)', projects: 0, activeOrPaid: 0 },
+    { week: 'Wk 2 (Nov 01)', projects: 0, activeOrPaid: 0 },
+    { week: 'Wk 3 (Nov 08)', projects: 0, activeOrPaid: 0 },
+    { week: 'Wk 4 (Nov 15+)', projects: 0, activeOrPaid: 0 },
+  ];
+
+  for (const p of projects) {
+    const dt = new Date(p.createdAt).getTime();
+    const isActiveOrPaid = ['In Progress', 'Delivered', 'Feedback Collected', 'Paid', 'Closed'].includes(p.status);
+    let idx = 3;
+    if (dt < new Date('2026-11-01T00:00:00Z').getTime()) idx = 0;
+    else if (dt < new Date('2026-11-08T00:00:00Z').getTime()) idx = 1;
+    else if (dt < new Date('2026-11-15T00:00:00Z').getTime()) idx = 2;
+    buckets[idx].projects += 1;
+    if (isActiveOrPaid) buckets[idx].activeOrPaid += 1;
+  }
+  return buckets;
 }
 
 export function calculateCharterFinancials(totalFeeInr: number, commissionPct: number) {
@@ -323,18 +469,6 @@ export function calculateValidationMetrics(params: {
       totalProjectValue += fin.totalFeeInr;
       commissionEarned += fin.commissionAmount;
       studentPayouts += fin.studentPayoutInr;
-    } else if (charter && charter.approvedByBusiness) {
-      // Count committed charter value separately? No, prompt lists total project value, commission earned, student payouts.
-      // Let's sum committed/approved charters OR paid? Paid + Charter Approved projects represent active financial pipeline,
-      // Wait: if we count all Charter Approved+ projects for total project value vs Paid, let's check:
-      // Actually in pilot tracking, if Paid is 1 and Delivered is 1, let's include Paid projects in realized commission/payouts
-      // and include Charter-approved+ in committed value, OR keep them aligned cleanly. Let's check:
-      // In our seed data we have 1 Paid (₹5,000) and 1 Delivered (₹6,000) and 1 In Progress (₹4,500).
-      // Counting Charter-Approved+ for committed project value and Paid for realized commission? Better:
-      // Let's count approved charters for Total Project Value, Commission, Payouts? Or Paid only?
-      // Wait: if someone marks a project Paid, it updates immediately. Let's use Paid projects for realized commissionEarned & studentPayouts, and if Paid count is 0, show ₹0. Wait: in seed data let's make sure 2 projects are Paid or Delivered so KPIs look clear!
-      // Actually prompt says: "paid pilots secured (target: 2), pilots completed", "Total project value, commission earned, student payouts".
-      // If a project has status 'Charter Approved' or later and has a paidAmount or approved charter, let's count 'Paid' & 'Closed' in realized commission/payouts AND let's seed 1 Paid + 1 Delivered + 1 Charter Approved/In Progress + 1 Submitted (total 4 projects at different statuses!).
     }
     if (completedStatuses.includes(p.status)) {
       pilotsCompleted += 1;

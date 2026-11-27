@@ -1,6 +1,11 @@
+import { signOut } from 'firebase/auth';
+import { auth } from './firebase';
 import type {
+  CollaborationStatus,
+  CollaborationType,
   CustomerInterview,
   DeliverableFileType,
+  FacultyCollaboration,
   FinancialAssumptions,
   Lead,
   LeadSource,
@@ -8,41 +13,71 @@ import type {
   Project,
   ProjectCharter,
   ProjectStatus,
+  RoleUpgradeRequest,
   StudentProfile,
   User,
   UserRole,
   WorkspaceSnapshot,
 } from '../types/models';
 
-const TOKEN_STORAGE_KEY = 'dgu_industrybridge_token';
+// Hold local/demo Bearer token strictly in JS memory; HttpOnly session cookie or Firebase persistence handles reloads.
+let memoryToken: string | null = null;
 
-export function getStoredToken(): string | null {
-  try {
-    return localStorage.getItem(TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+export function getMemoryToken(): string | null {
+  return memoryToken;
 }
 
-export function setStoredToken(token: string | null) {
-  try {
-    if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
-    else localStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
-  }
+export function setMemoryToken(token: string | null) {
+  memoryToken = token;
 }
 
-async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
+async function resolveAuthHeader(forceRefresh = false): Promise<string | null> {
+  if (auth?.currentUser) {
+    try {
+      const idToken = await auth.currentUser.getIdToken(forceRefresh);
+      if (idToken) return `Bearer ${idToken}`;
+    } catch {
+      // Fall back to memory token / HttpOnly cookie if token refresh fails
+    }
+  }
+  if (memoryToken) return `Bearer ${memoryToken}`;
+  return null;
+}
+
+async function requestJson<T>(url: string, options: RequestInit = {}, retryOn401 = true): Promise<T> {
+  const customHeaders = (options.headers as Record<string, string>) || {};
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...((options.headers as Record<string, string>) || {}),
+    'X-Requested-With': 'IndustryBridge-SPA',
+    ...customHeaders,
   };
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
+  if (!headers.Authorization) {
+    const authHeader = await resolveAuthHeader(false);
+    if (authHeader) {
+      headers.Authorization = authHeader;
+    }
   }
-  const res = await fetch(url, { ...options, headers });
+  const res = await fetch(url, {
+    ...options,
+    headers,
+    credentials: 'same-origin',
+  });
+  if (res.status === 401 && retryOn401 && auth?.currentUser && !customHeaders.Authorization) {
+    const refreshed = await resolveAuthHeader(true);
+    if (refreshed) {
+      return requestJson<T>(
+        url,
+        {
+          ...options,
+          headers: {
+            ...customHeaders,
+            Authorization: refreshed,
+          },
+        },
+        false
+      );
+    }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
@@ -53,7 +88,12 @@ async function requestJson<T>(url: string, options: RequestInit = {}): Promise<T
 export const api = {
   getPublicSummary: () =>
     requestJson<{
-      stats: { activeStudents: number; partnerBusinesses: number; projectsCompletedOrActive: number };
+      stats: {
+        activeStudents: number;
+        partnerBusinesses: number;
+        projectsCompletedOrActive: number;
+        workshopsScheduled?: number;
+      };
       testimonials: { id: string; businessName: string; testimonial: string; usefulness: number; onTime: boolean }[];
     }>('/api/public/summary'),
 
@@ -65,6 +105,22 @@ export const api = {
     preferredSlot: string;
     topic: string;
   }) => requestJson('/api/public/discovery-booking', { method: 'POST', body: JSON.stringify(payload) }),
+
+  loginWithFirebaseToken: async (idToken: string) => {
+    setMemoryToken(null);
+    const data = await requestJson<{ user: User }>(
+      '/api/auth/firebase',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({}),
+      },
+      false
+    );
+    return data.user;
+  },
 
   signup: async (payload: {
     name: string;
@@ -78,43 +134,77 @@ export const api = {
     enrollmentNumber?: string;
     programBatch?: string;
   }) => {
+    if (auth?.currentUser) {
+      await signOut(auth).catch(() => {});
+    }
     const data = await requestJson<{ token: string; user: User }>('/api/auth/signup', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    setStoredToken(data.token);
+    setMemoryToken(data.token);
     return data.user;
   },
 
   login: async (email: string, password: string) => {
+    if (auth?.currentUser) {
+      await signOut(auth).catch(() => {});
+    }
     const data = await requestJson<{ token: string; user: User }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    setStoredToken(data.token);
+    setMemoryToken(data.token);
     return data.user;
   },
 
-  demoLogin: async (role: 'admin' | 'business' | 'business2' | 'student' | 'student2') => {
+  demoLogin: async (role: 'admin' | 'faculty' | 'business' | 'business2' | 'student' | 'student2') => {
+    if (auth?.currentUser) {
+      await signOut(auth).catch(() => {});
+    }
     const data = await requestJson<{ token: string; user: User }>('/api/auth/demo-login', {
       method: 'POST',
       body: JSON.stringify({ role }),
     });
-    setStoredToken(data.token);
+    setMemoryToken(data.token);
     return data.user;
   },
 
   logout: async () => {
     try {
-      await requestJson('/api/auth/logout', { method: 'POST' });
+      if (auth?.currentUser) {
+        await signOut(auth).catch(() => {});
+      }
+      await requestJson('/api/auth/logout', { method: 'POST' }, false).catch(() => {});
     } finally {
-      setStoredToken(null);
+      setMemoryToken(null);
     }
   },
 
-  me: () => requestJson<{ user: User }>('/api/auth/me'),
+  me: () => requestJson<{ authenticated: boolean; user: User | null }>('/api/auth/me'),
+
+  requestRoleUpgrade: (payload: {
+    requestedRole: 'business' | 'faculty';
+    organizationOrDept: string;
+    notes: string;
+  }) =>
+    requestJson<{ request: RoleUpgradeRequest; user: User }>('/api/auth/request-role', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  adminUpdateUserRole: (userId: string, role: 'student' | 'business' | 'faculty') =>
+    requestJson<{ user: User }>(`/api/admin/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    }),
 
   getWorkspace: () => requestJson<WorkspaceSnapshot>('/api/workspace'),
+
+  toggleShortlistStudent: (studentId: string) =>
+    requestJson<{ shortlistedStudentIds: string[] }>('/api/business/shortlist', {
+      method: 'POST',
+      body: JSON.stringify({ studentId }),
+    }),
 
   createProject: (payload: Record<string, unknown>) =>
     requestJson<{ project: Project }>('/api/projects', {
@@ -126,6 +216,32 @@ export const api = {
     requestJson<{ student: StudentProfile }>('/api/students/me', {
       method: 'PUT',
       body: JSON.stringify(payload),
+    }),
+
+  createWorkshop: (payload: {
+    title: string;
+    type: CollaborationType;
+    department: string;
+    partnerOrganization?: string;
+    date: string;
+    capacity: number;
+    description: string;
+    status?: CollaborationStatus;
+  }) =>
+    requestJson<{ workshop: FacultyCollaboration }>('/api/faculty/workshops', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  updateWorkshopStatus: (id: string, status: CollaborationStatus) =>
+    requestJson<{ workshop: FacultyCollaboration }>(`/api/faculty/workshops/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }),
+
+  registerForWorkshop: (id: string) =>
+    requestJson<{ workshop: FacultyCollaboration }>(`/api/workshops/${id}/register`, {
+      method: 'POST',
     }),
 
   assignTeam: (projectId: string, studentIds: string[], teamLeadId: string) =>

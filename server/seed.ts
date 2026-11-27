@@ -1,9 +1,11 @@
 import crypto from 'node:crypto';
 import type {
+  AuthProvider,
   BusinessProfile,
   CustomerInterview,
   Deliverable,
   DiscoveryBooking,
+  FacultyCollaboration,
   FinancialAssumptions,
   Lead,
   Notification,
@@ -11,6 +13,7 @@ import type {
   ProjectCharter,
   ProjectFeedback,
   ProjectMessage,
+  RoleUpgradeRequest,
   StudentProfile,
   UserRole,
 } from '../src/types/models';
@@ -21,6 +24,11 @@ export interface StoredUser {
   email: string;
   passwordHash: string;
   role: UserRole;
+  avatarUrl?: string;
+  authProvider?: AuthProvider;
+  firebaseUid?: string;
+  isVerifiedStudent?: boolean;
+  requestedRole?: UserRole;
   createdAt: string;
 }
 
@@ -39,6 +47,8 @@ export interface DatabaseState {
   notifications: Notification[];
   discoveryBookings: DiscoveryBooking[];
   financialAssumptions: FinancialAssumptions;
+  workshops: FacultyCollaboration[];
+  roleRequests: RoleUpgradeRequest[];
 }
 
 export function hashPassword(password: string): string {
@@ -48,6 +58,7 @@ export function hashPassword(password: string): string {
 }
 
 export function verifyPassword(password: string, storedHash: string): boolean {
+  if (!storedHash || !storedHash.includes(':')) return false;
   const [salt, key] = storedHash.split(':');
   if (!salt || !key) return false;
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -66,7 +77,17 @@ export function createSeedData(): DatabaseState {
       email: 'soumya.0251mba666@dgu.ac.in',
       passwordHash: adminPass,
       role: 'admin',
+      authProvider: 'local',
       createdAt: '2026-10-20T08:00:00.000Z',
+    },
+    {
+      id: 'user-fac-1',
+      name: 'Dr. Ananya Mehta',
+      email: 'dr.mehta@dgu.ac.in',
+      passwordHash: demoPass,
+      role: 'faculty',
+      authProvider: 'local',
+      createdAt: '2026-10-20T09:00:00.000Z',
     },
     {
       id: 'user-biz-1',
@@ -74,6 +95,7 @@ export function createSeedData(): DatabaseState {
       email: 'rajesh@himalayanherbs.in',
       passwordHash: demoPass,
       role: 'business',
+      authProvider: 'local',
       createdAt: '2026-10-25T10:00:00.000Z',
     },
     {
@@ -82,6 +104,7 @@ export function createSeedData(): DatabaseState {
       email: 'anita@doonprecision.in',
       passwordHash: demoPass,
       role: 'business',
+      authProvider: 'local',
       createdAt: '2026-10-28T11:30:00.000Z',
     },
     {
@@ -90,6 +113,7 @@ export function createSeedData(): DatabaseState {
       email: 'vikram@shivalikagro.in',
       passwordHash: demoPass,
       role: 'business',
+      authProvider: 'local',
       createdAt: '2026-11-02T09:15:00.000Z',
     },
     {
@@ -98,6 +122,7 @@ export function createSeedData(): DatabaseState {
       email: 'aarav.0251mba101@dgu.ac.in',
       passwordHash: demoPass,
       role: 'student',
+      authProvider: 'local',
       createdAt: '2026-10-21T09:00:00.000Z',
     },
     {
@@ -106,6 +131,7 @@ export function createSeedData(): DatabaseState {
       email: 'priya.0251mba104@dgu.ac.in',
       passwordHash: demoPass,
       role: 'student',
+      authProvider: 'local',
       createdAt: '2026-10-21T09:30:00.000Z',
     },
     {
@@ -114,6 +140,7 @@ export function createSeedData(): DatabaseState {
       email: 'rohan.0251mba112@dgu.ac.in',
       passwordHash: demoPass,
       role: 'student',
+      authProvider: 'local',
       createdAt: '2026-10-22T10:00:00.000Z',
     },
     {
@@ -122,6 +149,7 @@ export function createSeedData(): DatabaseState {
       email: 'meera.0251mba118@dgu.ac.in',
       passwordHash: demoPass,
       role: 'student',
+      authProvider: 'local',
       createdAt: '2026-10-22T11:00:00.000Z',
     },
     {
@@ -130,6 +158,7 @@ export function createSeedData(): DatabaseState {
       email: 'kabir.0251mba125@dgu.ac.in',
       passwordHash: demoPass,
       role: 'student',
+      authProvider: 'local',
       createdAt: '2026-10-23T12:00:00.000Z',
     },
     {
@@ -138,6 +167,7 @@ export function createSeedData(): DatabaseState {
       email: 'sneha.0251mba131@dgu.ac.in',
       passwordHash: demoPass,
       role: 'student',
+      authProvider: 'local',
       createdAt: '2026-10-23T14:00:00.000Z',
     },
   ];
@@ -152,6 +182,8 @@ export function createSeedData(): DatabaseState {
       email: 'rajesh@himalayanherbs.in',
       location: 'Selaqui',
       industry: 'Pharma & Nutraceutical Manufacturing',
+      shortlistedStudentIds: ['stu-3', 'stu-1'],
+      isSampleData: true,
       createdAt: '2026-10-25T10:00:00.000Z',
     },
     {
@@ -163,6 +195,8 @@ export function createSeedData(): DatabaseState {
       email: 'anita@doonprecision.in',
       location: 'Selaqui',
       industry: 'Industrial Corrugated & Label Packaging',
+      shortlistedStudentIds: ['stu-2', 'stu-4'],
+      isSampleData: true,
       createdAt: '2026-10-28T11:30:00.000Z',
     },
     {
@@ -174,6 +208,8 @@ export function createSeedData(): DatabaseState {
       email: 'vikram@shivalikagro.in',
       location: 'Other Dehradun',
       industry: 'FMCG & Organic Staples',
+      shortlistedStudentIds: ['stu-5'],
+      isSampleData: true,
       createdAt: '2026-11-02T09:15:00.000Z',
     },
   ];
@@ -197,6 +233,7 @@ export function createSeedData(): DatabaseState {
       portfolioUrl: 'https://linkedin.com/in/aarav-sharma-dgu',
       weeklyHours: 14,
       availabilityStatus: 'Available',
+      isSampleData: true,
       createdAt: '2026-10-21T09:00:00.000Z',
     },
     {
@@ -217,6 +254,7 @@ export function createSeedData(): DatabaseState {
       portfolioUrl: 'https://linkedin.com/in/priya-nautiyal-dgu',
       weeklyHours: 16,
       availabilityStatus: 'Available',
+      isSampleData: true,
       createdAt: '2026-10-21T09:30:00.000Z',
     },
     {
@@ -237,6 +275,7 @@ export function createSeedData(): DatabaseState {
       portfolioUrl: 'https://linkedin.com/in/rohan-joshi-dgu',
       weeklyHours: 12,
       availabilityStatus: 'Available',
+      isSampleData: true,
       createdAt: '2026-10-22T10:00:00.000Z',
     },
     {
@@ -257,6 +296,7 @@ export function createSeedData(): DatabaseState {
       portfolioUrl: 'https://linkedin.com/in/meera-bhandari-dgu',
       weeklyHours: 15,
       availabilityStatus: 'Available',
+      isSampleData: true,
       createdAt: '2026-10-22T11:00:00.000Z',
     },
     {
@@ -277,6 +317,7 @@ export function createSeedData(): DatabaseState {
       portfolioUrl: 'https://linkedin.com/in/kabir-verma-dgu',
       weeklyHours: 10,
       availabilityStatus: 'Available',
+      isSampleData: true,
       createdAt: '2026-10-23T12:00:00.000Z',
     },
     {
@@ -297,6 +338,7 @@ export function createSeedData(): DatabaseState {
       portfolioUrl: 'https://linkedin.com/in/sneha-gusain-dgu',
       weeklyHours: 6,
       availabilityStatus: 'Busy',
+      isSampleData: true,
       createdAt: '2026-10-23T14:00:00.000Z',
     },
   ];
@@ -331,6 +373,7 @@ export function createSeedData(): DatabaseState {
         'stu-1': 'Accepted',
         'stu-3': 'Accepted',
       },
+      isSampleData: true,
       createdAt: '2026-11-01T09:00:00.000Z',
       updatedAt: '2026-11-16T15:30:00.000Z',
     },
@@ -366,6 +409,7 @@ export function createSeedData(): DatabaseState {
       paymentRef: 'UPI-409281726',
       paidAmount: 5000,
       paidAt: '2026-11-14T17:00:00.000Z',
+      isSampleData: true,
       createdAt: '2026-10-29T10:00:00.000Z',
       updatedAt: '2026-11-14T17:00:00.000Z',
     },
@@ -398,6 +442,7 @@ export function createSeedData(): DatabaseState {
         'stu-2': 'Accepted',
         'stu-5': 'Accepted',
       },
+      isSampleData: true,
       createdAt: '2026-11-05T11:20:00.000Z',
       updatedAt: '2026-11-15T10:00:00.000Z',
     },
@@ -426,6 +471,7 @@ export function createSeedData(): DatabaseState {
       status: 'Submitted',
       assignedStudentIds: [],
       studentResponses: {},
+      isSampleData: true,
       createdAt: '2026-11-18T14:00:00.000Z',
       updatedAt: '2026-11-18T14:00:00.000Z',
     },
@@ -591,6 +637,7 @@ export function createSeedData(): DatabaseState {
       source: 'Direct outreach',
       stage: 'Completed',
       notes: 'Selaqui pharma unit visit; wanted secondary sales visibility.',
+      isSampleData: true,
       createdAt: '2026-10-25T10:00:00.000Z',
     },
     {
@@ -601,6 +648,7 @@ export function createSeedData(): DatabaseState {
       source: 'Faculty-alumni referral',
       stage: 'Paid Pilot',
       notes: 'Referred by DGU MBA alumnus; completed 1st pilot and submitted 2nd problem.',
+      isSampleData: true,
       createdAt: '2026-10-28T11:30:00.000Z',
     },
     {
@@ -611,6 +659,7 @@ export function createSeedData(): DatabaseState {
       source: 'Local network-WhatsApp',
       stage: 'Proposal Sent',
       notes: 'Active pilot in progress; charter approved at ₹4,500.',
+      isSampleData: true,
       createdAt: '2026-11-02T09:15:00.000Z',
     },
     {
@@ -621,6 +670,7 @@ export function createSeedData(): DatabaseState {
       source: 'Direct outreach',
       stage: 'Qualified',
       notes: 'Interested in inventory reorder Excel model after 15-min discovery call.',
+      isSampleData: true,
       createdAt: '2026-11-10T15:00:00.000Z',
     },
     {
@@ -631,6 +681,7 @@ export function createSeedData(): DatabaseState {
       source: 'LinkedIn',
       stage: 'Proposal Sent',
       notes: 'Sent ₹5,000 pilot proposal for distributor onboarding tracker.',
+      isSampleData: true,
       createdAt: '2026-11-12T12:00:00.000Z',
     },
     {
@@ -641,6 +692,7 @@ export function createSeedData(): DatabaseState {
       source: 'LinkedIn',
       stage: 'Contacted',
       notes: 'Initial LinkedIn message sent; follow-up scheduled.',
+      isSampleData: true,
       createdAt: '2026-11-16T09:00:00.000Z',
     },
   ];
@@ -656,6 +708,7 @@ export function createSeedData(): DatabaseState {
       willingnessToPay: 'Yes',
       priceRangeMentioned: '₹5,000 – ₹7,000 per project',
       trustConcerns: 'Wanted stockist names anonymized before students see data',
+      isSampleData: true,
       createdAt: '2026-10-24T17:00:00.000Z',
     },
     {
@@ -668,6 +721,7 @@ export function createSeedData(): DatabaseState {
       willingnessToPay: 'Yes',
       priceRangeMentioned: '₹4,500 – ₹6,000 per project',
       trustConcerns: 'Concerned about rate card confidentiality and deadline reliability',
+      isSampleData: true,
       createdAt: '2026-10-27T16:30:00.000Z',
     },
     {
@@ -680,6 +734,7 @@ export function createSeedData(): DatabaseState {
       willingnessToPay: 'Maybe',
       priceRangeMentioned: '₹3,500 – ₹5,000',
       trustConcerns: 'Wanted structured milestones before paying upfront',
+      isSampleData: true,
       createdAt: '2026-11-01T14:00:00.000Z',
     },
     {
@@ -692,6 +747,7 @@ export function createSeedData(): DatabaseState {
       willingnessToPay: 'Yes',
       priceRangeMentioned: '₹5,000',
       trustConcerns: 'Prefers on-site Selaqui kickoff meeting with team lead',
+      isSampleData: true,
       createdAt: '2026-11-09T11:00:00.000Z',
     },
   ];
@@ -769,6 +825,75 @@ export function createSeedData(): DatabaseState {
     },
   ];
 
+  const workshops: FacultyCollaboration[] = [
+    {
+      id: 'ws-1',
+      title: 'Power BI & Automated Distributor Margin Analytics Lab',
+      type: 'Workshop',
+      facultyUserId: 'user-fac-1',
+      facultyName: 'Dr. Ananya Mehta',
+      department: 'School of Management & Analytics',
+      partnerOrganization: 'Himalayan Nutraceuticals Pvt Ltd',
+      date: '2026-12-04',
+      capacity: 40,
+      registeredCount: 28,
+      description: 'Hands-on session guiding MBA teams through secondary sales modeling and Power Query automation using anonymized Selaqui SME datasets.',
+      status: 'Scheduled',
+      isSampleData: true,
+      createdAt: '2026-11-10T10:00:00.000Z',
+    },
+    {
+      id: 'ws-2',
+      title: 'SME Procurement & Packaging Cost Economics Guest Lecture',
+      type: 'Guest Lecture',
+      facultyUserId: 'user-fac-1',
+      facultyName: 'Dr. Ananya Mehta',
+      department: 'Operations & Supply Chain',
+      partnerOrganization: 'Doon Precision Packaging',
+      date: '2026-12-10',
+      capacity: 60,
+      registeredCount: 42,
+      description: 'Anita Negi (Doon Precision Packaging) shares real factory procurement challenges, scrap variance metrics, and B2B buyer negotiations.',
+      status: 'Open',
+      isSampleData: true,
+      createdAt: '2026-11-12T11:30:00.000Z',
+    },
+    {
+      id: 'ws-3',
+      title: 'Uttarakhand D2C & Kirana Distribution Research Colloquium',
+      type: 'Research Collaboration',
+      facultyUserId: 'user-fac-1',
+      facultyName: 'Dr. Ananya Mehta',
+      department: 'Marketing & Strategy',
+      partnerOrganization: 'Shivalik Agro Foods',
+      date: '2026-12-18',
+      capacity: 25,
+      registeredCount: 14,
+      description: 'Joint faculty-industry study examining hyperlocal consumer retention across Dehradun retail corridors.',
+      status: 'Open',
+      isSampleData: true,
+      createdAt: '2026-11-15T09:00:00.000Z',
+    },
+    {
+      id: 'ws-4',
+      title: 'Client Charter & Consulting Presentation Readiness Clinic',
+      type: 'Mentorship',
+      facultyUserId: 'user-fac-1',
+      facultyName: 'Dr. Ananya Mehta',
+      department: 'Career & Industry Readiness Cell',
+      partnerOrganization: 'DGU IndustryBridge Advisory',
+      date: '2026-12-02',
+      capacity: 30,
+      registeredCount: 21,
+      description: 'Weekly office hours helping student Team Leads structure executive slide decks, milestone handoffs, and stakeholder Q&A.',
+      status: 'Scheduled',
+      isSampleData: true,
+      createdAt: '2026-11-17T14:00:00.000Z',
+    },
+  ];
+
+  const roleRequests: RoleUpgradeRequest[] = [];
+
   return {
     users,
     sessions: {},
@@ -790,5 +915,7 @@ export function createSeedData(): DatabaseState {
       monthlyFixedCost: 15000,
       projectedMonthlyProjects: 10,
     },
+    workshops,
+    roleRequests,
   };
 }

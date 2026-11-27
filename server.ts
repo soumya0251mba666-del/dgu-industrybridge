@@ -1,22 +1,28 @@
+import 'dotenv/config';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import express, { type NextFunction, type Request, type Response } from 'express';
+import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
+import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { createServer as createViteServer } from 'vite';
 import {
   calculateCharterFinancials,
   validateEmailFormat,
   validateProblemSubmission,
-  validateStudentEmail,
 } from './src/utils/domain';
 import type {
   AvailabilityStatus,
   BusinessLocation,
+  CollaborationStatus,
+  CollaborationType,
   Deliverable,
+  FacultyCollaboration,
   LeadStage,
   Project,
   ProjectCharter,
   ProjectFeedback,
   ProjectStatus,
+  RoleUpgradeRequest,
   StudentProfile,
   User,
   UserRole,
@@ -30,32 +36,231 @@ interface AuthedRequest extends Request {
   authToken?: string;
 }
 
+function getFirebaseProjectId(): string {
+  const raw = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  if (!raw || raw.startsWith('MY_')) return '';
+  return raw;
+}
+
+function getFirebaseAdminAuth() {
+  const projectId = getFirebaseProjectId();
+  if (!projectId) return null;
+  const adminApp = getAdminApps().length ? getAdminApp() : initializeAdminApp({ projectId });
+  return getAdminAuth(adminApp);
+}
+
+function isJwtFormat(token: string): boolean {
+  return /^[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+$/.test(token);
+}
+
+async function verifyFirebaseIdToken(idToken: string): Promise<DecodedIdToken | null> {
+  const adminAuth = getFirebaseAdminAuth();
+  if (!adminAuth) return null;
+  try {
+    const decoded = await adminAuth.verifyIdToken(idToken);
+    if (!decoded.email || decoded.email_verified !== true) {
+      return null;
+    }
+    return decoded;
+  } catch {
+    return null;
+  }
+}
+
+function isHttpsRequest(req: Request): boolean {
+  return Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https');
+}
+
+function setSessionCookie(req: Request, res: Response, token: string) {
+  const encoded = encodeURIComponent(token);
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      `ib_session=${encoded}; Path=/; Max-Age=604800; HttpOnly; Secure; SameSite=None; Partitioned`
+    );
+  } else {
+    res.setHeader(
+      'Set-Cookie',
+      `ib_session=${encoded}; Path=/; Max-Age=604800; HttpOnly; SameSite=Lax`
+    );
+  }
+}
+
+function clearSessionCookie(req: Request, res: Response) {
+  if (isHttpsRequest(req)) {
+    res.setHeader(
+      'Set-Cookie',
+      'ib_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'
+    );
+  } else {
+    res.setHeader('Set-Cookie', 'ib_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax');
+  }
+}
+
+function parseCookies(cookieHeader: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!cookieHeader) return out;
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx === -1) continue;
+    const key = part.slice(0, idx).trim();
+    const val = part.slice(idx + 1).trim();
+    try {
+      out[key] = decodeURIComponent(val);
+    } catch {
+      out[key] = val;
+    }
+  }
+  return out;
+}
+
 function toPublicUser(u: StoredUser): User {
   return {
     id: u.id,
     name: u.name,
     email: u.email,
     role: u.role,
+    avatarUrl: u.avatarUrl,
+    authProvider: u.authProvider || 'local',
+    firebaseUid: u.firebaseUid,
+    isVerifiedStudent: u.isVerifiedStudent,
+    requestedRole: u.requestedRole,
     createdAt: u.createdAt,
   };
 }
 
-function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
-  const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-  if (!token) {
-    res.status(401).json({ error: 'Authentication required.' });
-    return;
-  }
+function upsertFirebaseUser(decoded: DecodedIdToken): StoredUser {
   const db = loadDb();
-  const userId = db.sessions[token];
+  const normalizedEmail = (decoded.email || '').trim().toLowerCase();
+  const isDguEmail = normalizedEmail.endsWith('@dgu.ac.in');
+  let user = db.users.find(
+    (u) =>
+      (u.firebaseUid && u.firebaseUid === decoded.uid) ||
+      u.email.toLowerCase() === normalizedEmail
+  );
+  const now = new Date().toISOString();
+
+  if (user) {
+    let dirty = false;
+    if (user.firebaseUid !== decoded.uid) {
+      user.firebaseUid = decoded.uid;
+      dirty = true;
+    }
+    if (decoded.picture && user.avatarUrl !== decoded.picture) {
+      user.avatarUrl = decoded.picture;
+      dirty = true;
+    }
+    if (
+      typeof decoded.name === 'string' &&
+      decoded.name.trim() &&
+      (!user.name || user.authProvider === 'firebase-google' || user.authProvider === 'google')
+    ) {
+      user.name = decoded.name.trim();
+      dirty = true;
+    }
+    if (user.authProvider !== 'firebase-google') {
+      user.authProvider = 'firebase-google';
+      dirty = true;
+    }
+    if (dirty) saveDb(db);
+    return user;
+  }
+
+  // Security: New Firebase Google users always default strictly to 'student'.
+  // Personal Gmail accounts never receive admin or verified DGU student privileges automatically.
+  const userId = `user-${crypto.randomUUID().slice(0, 8)}`;
+  const displayName = (typeof decoded.name === 'string' && decoded.name.trim())
+    ? decoded.name.trim()
+    : normalizedEmail.split('@')[0];
+
+  user = {
+    id: userId,
+    name: displayName,
+    email: normalizedEmail,
+    passwordHash: '',
+    role: 'student',
+    avatarUrl: typeof decoded.picture === 'string' ? decoded.picture : undefined,
+    authProvider: 'firebase-google',
+    firebaseUid: decoded.uid,
+    isVerifiedStudent: isDguEmail,
+    createdAt: now,
+  };
+  db.users.push(user);
+
+  db.students.push({
+    id: `stu-${crypto.randomUUID().slice(0, 8)}`,
+    userId,
+    name: displayName,
+    enrollmentNumber: isDguEmail ? 'DGU-NEW' : 'Pending Verification',
+    programBatch: 'MBA · Batch 2025–27',
+    email: normalizedEmail,
+    phone: '',
+    skills: [
+      { name: 'Market Research', proficiency: 'Intermediate' },
+      { name: 'Excel', proficiency: 'Intermediate' },
+    ],
+    pastProjects: '',
+    portfolioUrl: '',
+    weeklyHours: 10,
+    availabilityStatus: 'Available',
+    createdAt: now,
+  });
+
+  saveDb(db);
+  return user;
+}
+
+async function resolveRequestUser(
+  req: Request
+): Promise<{ user?: StoredUser; token?: string; csrfBlocked?: boolean }> {
+  const header = req.headers.authorization || '';
+  const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+
+  if (bearerToken) {
+    if (isJwtFormat(bearerToken)) {
+      const decoded = await verifyFirebaseIdToken(bearerToken);
+      if (!decoded) return {};
+      const user = upsertFirebaseUser(decoded);
+      return { user, token: bearerToken };
+    }
+    const db = loadDb();
+    const userId = db.sessions[bearerToken];
+    const user = userId ? db.users.find((u) => u.id === userId) : undefined;
+    return user ? { user, token: bearerToken } : {};
+  }
+
+  const cookies = parseCookies(req.headers.cookie);
+  const cookieToken = cookies.ib_session || '';
+  if (!cookieToken) return {};
+
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) {
+    const hasCustomHeader = req.headers['x-requested-with'] === 'IndustryBridge-SPA';
+    const origin = String(req.headers.origin || '');
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '');
+    const originMatchesHost = Boolean(origin && host && origin.includes(host));
+    if (!hasCustomHeader && !originMatchesHost) {
+      return { csrfBlocked: true };
+    }
+  }
+
+  const db = loadDb();
+  const userId = db.sessions[cookieToken];
   const user = userId ? db.users.find((u) => u.id === userId) : undefined;
-  if (!user) {
-    res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
+  return user ? { user, token: cookieToken } : {};
+}
+
+async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+  const resolved = await resolveRequestUser(req);
+  if (resolved.csrfBlocked) {
+    res.status(403).json({ error: 'Missing required request verification header.' });
     return;
   }
-  req.authUser = user;
-  req.authToken = token;
+  if (!resolved.user) {
+    res.status(401).json({ error: 'Authentication required. Please sign in again.' });
+    return;
+  }
+  req.authUser = resolved.user;
+  req.authToken = resolved.token;
   next();
 }
 
@@ -105,6 +310,29 @@ function buildRoleWorkspace(user: StoredUser): WorkspaceSnapshot {
       notifications: userNotifs,
       discoveryBookings: db.discoveryBookings,
       financialAssumptions: db.financialAssumptions,
+      workshops: db.workshops,
+      usersDirectory: db.users.map(toPublicUser),
+      roleRequests: db.roleRequests,
+    };
+  }
+
+  if (user.role === 'faculty') {
+    const safeStudents = db.students.map((s) => ({ ...s, phone: '' }));
+    const safeProjects = db.projects.map((p) => ({ ...p, phone: '', email: '' }));
+    return {
+      businesses: db.businesses.map((b) => ({ ...b, phone: '', email: '' })),
+      students: safeStudents,
+      projects: safeProjects,
+      charters: [],
+      deliverables: [],
+      feedbacks: db.feedbacks,
+      leads: [],
+      interviews: [],
+      messages: [],
+      notifications: userNotifs,
+      discoveryBookings: [],
+      financialAssumptions: db.financialAssumptions,
+      workshops: db.workshops,
     };
   }
 
@@ -114,14 +342,17 @@ function buildRoleWorkspace(user: StoredUser): WorkspaceSnapshot {
     const myProjectIds = new Set(myProjects.map((p) => p.id));
     const assignedStudentIds = new Set(myProjects.flatMap((p) => p.assignedStudentIds));
 
-    // Only expose assigned student summaries (PII minimized: hide student phone unless matched)
-    const relevantStudents = db.students
-      .filter((s) => assignedStudentIds.has(s.id))
-      .map((s) => ({ ...s, phone: '' }));
+    // Talent Discovery: expose skill profiles to recruiters while protecting private email/phone
+    // until a student is matched to one of this business's projects.
+    const talentStudents = db.students.map((s) => ({
+      ...s,
+      phone: '',
+      email: assignedStudentIds.has(s.id) ? s.email : '',
+    }));
 
     return {
       businesses: myBusinesses,
-      students: relevantStudents,
+      students: talentStudents,
       projects: myProjects,
       charters: db.charters.filter((c) => myProjectIds.has(c.projectId)),
       deliverables: db.deliverables.filter((d) => myProjectIds.has(d.projectId)),
@@ -132,17 +363,33 @@ function buildRoleWorkspace(user: StoredUser): WorkspaceSnapshot {
       notifications: userNotifs,
       discoveryBookings: [],
       financialAssumptions: db.financialAssumptions,
+      workshops: db.workshops,
     };
   }
 
   // Student role
   const myProfile = db.students.find((s) => s.userId === user.id);
   const myStudentId = myProfile?.id;
-  const myProjects = myStudentId
+  const assignedProjects = myStudentId
     ? db.projects.filter((p) => p.assignedStudentIds.includes(myStudentId))
     : [];
-  const myProjectIds = new Set(myProjects.map((p) => p.id));
-  const teammateIds = new Set(myProjects.flatMap((p) => p.assignedStudentIds));
+  const assignedProjectIds = new Set(assignedProjects.map((p) => p.id));
+
+  // Include open projects for "Recommended Opportunities" with business private contact PII masked
+  const openOpportunityProjects = db.projects
+    .filter(
+      (p) =>
+        !assignedProjectIds.has(p.id) &&
+        ['Submitted', 'Under Review', 'Matched', 'In Progress'].includes(p.status)
+    )
+    .map((p) => ({
+      ...p,
+      phone: '',
+      email: '',
+    }));
+
+  const visibleProjects = [...assignedProjects, ...openOpportunityProjects];
+  const teammateIds = new Set(assignedProjects.flatMap((p) => p.assignedStudentIds));
   if (myStudentId) teammateIds.add(myStudentId);
 
   const visibleStudents = db.students.filter((s) => teammateIds.has(s.id));
@@ -150,21 +397,23 @@ function buildRoleWorkspace(user: StoredUser): WorkspaceSnapshot {
   return {
     businesses: [],
     students: visibleStudents,
-    projects: myProjects,
-    charters: db.charters.filter((c) => myProjectIds.has(c.projectId)),
-    deliverables: db.deliverables.filter((d) => myProjectIds.has(d.projectId)),
+    projects: visibleProjects,
+    charters: db.charters.filter((c) => assignedProjectIds.has(c.projectId)),
+    deliverables: db.deliverables.filter((d) => assignedProjectIds.has(d.projectId)),
     feedbacks: [],
     leads: [],
     interviews: [],
-    messages: db.messages.filter((m) => myProjectIds.has(m.projectId)),
+    messages: db.messages.filter((m) => assignedProjectIds.has(m.projectId)),
     notifications: userNotifs,
     discoveryBookings: [],
     financialAssumptions: db.financialAssumptions,
+    workshops: db.workshops,
   };
 }
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', true);
   app.use(express.json({ limit: '10mb' }));
 
   // Public non-PII summary for landing page
@@ -182,6 +431,7 @@ async function startServer() {
         activeStudents: db.students.length,
         partnerBusinesses: db.businesses.length,
         projectsCompletedOrActive: db.projects.length,
+        workshopsScheduled: db.workshops.length,
       },
       testimonials: publicTestimonials,
     });
@@ -219,21 +469,59 @@ async function startServer() {
     res.status(201).json({ booking });
   });
 
-  // Auth routes
+  // Firebase ID Token authentication endpoint (replaces legacy OAuth redirect/callback flow)
+  app.post('/api/auth/firebase', async (req, res) => {
+    const projectId = getFirebaseProjectId();
+    if (!projectId) {
+      res.status(503).json({
+        error: 'Server-side Firebase token verification is not configured (set FIREBASE_PROJECT_ID).',
+      });
+      return;
+    }
+
+    const header = req.headers.authorization || '';
+    const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    const bodyToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+    const idToken = bearerToken || bodyToken;
+
+    if (!idToken || !isJwtFormat(idToken)) {
+      res.status(400).json({ error: 'Valid Firebase ID token is required.' });
+      return;
+    }
+
+    const decoded = await verifyFirebaseIdToken(idToken);
+    if (!decoded) {
+      res.status(401).json({ error: 'Invalid or expired Firebase ID token.' });
+      return;
+    }
+
+    // Ignore any client-sent email/role; derive identity strictly from verified Firebase token claims
+    const user = upsertFirebaseUser(decoded);
+    clearSessionCookie(req, res);
+    res.json({ user: toPublicUser(user) });
+  });
+
+  // Auth routes (allows any valid email including @gmail.com and @dgu.ac.in)
   app.post('/api/auth/signup', (req, res) => {
-    const { name, email, password, role, businessName, phone, location, industry, enrollmentNumber, programBatch } =
-      req.body || {};
+    const {
+      name,
+      email,
+      password,
+      role,
+      businessName,
+      phone,
+      location,
+      industry,
+      enrollmentNumber,
+      programBatch,
+    } = req.body || {};
 
     if (!name?.trim() || !validateEmailFormat(email || '') || !password || password.length < 6) {
       res.status(400).json({ error: 'Name, valid email, and password (6+ chars) are required.' });
       return;
     }
     if (role !== 'business' && role !== 'student') {
-      res.status(400).json({ error: 'Select Business or Student role. Admin accounts are set manually.' });
-      return;
-    }
-    if (role === 'student' && !validateStudentEmail(email)) {
-      res.status(400).json({ error: 'Students must sign up using an official @dgu.ac.in email address.' });
+      res.status(400).json({ error: 'Select Business or Student role. Faculty and Admin roles are verified by administrators.' });
       return;
     }
 
@@ -252,6 +540,7 @@ async function startServer() {
       email: normalizedEmail,
       passwordHash: hashPassword(password),
       role,
+      authProvider: 'local',
       createdAt: now,
     };
     db.users.push(newUser);
@@ -267,6 +556,7 @@ async function startServer() {
         email: normalizedEmail,
         location: location === 'Other Dehradun' ? 'Other Dehradun' : 'Selaqui',
         industry: (industry || 'Local SME').trim(),
+        shortlistedStudentIds: [],
         createdAt: now,
       });
     } else {
@@ -295,6 +585,7 @@ async function startServer() {
     const token = crypto.randomBytes(24).toString('hex');
     db.sessions[token] = userId;
     saveDb(db);
+    setSessionCookie(req, res, token);
     res.status(201).json({ token, user: toPublicUser(newUser) });
   });
 
@@ -313,6 +604,7 @@ async function startServer() {
     const token = crypto.randomBytes(24).toString('hex');
     db.sessions[token] = user.id;
     saveDb(db);
+    setSessionCookie(req, res, token);
     res.json({ token, user: toPublicUser(user) });
   });
 
@@ -322,6 +614,7 @@ async function startServer() {
     const db = loadDb();
     let targetEmail = '';
     if (role === 'admin') targetEmail = 'soumya.0251mba666@dgu.ac.in';
+    else if (role === 'faculty') targetEmail = 'dr.mehta@dgu.ac.in';
     else if (role === 'business') targetEmail = 'rajesh@himalayanherbs.in';
     else if (role === 'business2') targetEmail = 'anita@doonprecision.in';
     else if (role === 'student') targetEmail = 'aarav.0251mba101@dgu.ac.in';
@@ -338,25 +631,163 @@ async function startServer() {
     const token = crypto.randomBytes(24).toString('hex');
     db.sessions[token] = user.id;
     saveDb(db);
+    setSessionCookie(req, res, token);
     res.json({ token, user: toPublicUser(user) });
   });
 
-  app.post('/api/auth/logout', requireAuth, (req: AuthedRequest, res) => {
-    const db = loadDb();
-    if (req.authToken) {
-      delete db.sessions[req.authToken];
+  app.post('/api/auth/logout', async (req, res) => {
+    const resolved = await resolveRequestUser(req);
+    if (resolved.token && !isJwtFormat(resolved.token)) {
+      const db = loadDb();
+      delete db.sessions[resolved.token];
       saveDb(db);
     }
+    clearSessionCookie(req, res);
     res.json({ ok: true });
   });
 
-  app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {
-    res.json({ user: toPublicUser(req.authUser!) });
+  app.get('/api/auth/me', async (req, res) => {
+    const resolved = await resolveRequestUser(req);
+    if (!resolved.user) {
+      res.json({ authenticated: false, user: null });
+      return;
+    }
+    res.json({ authenticated: true, user: toPublicUser(resolved.user) });
+  });
+
+  // Authenticated user requests upgrade to business or faculty role (admin reviews & approves)
+  app.post('/api/auth/request-role', requireAuth, (req: AuthedRequest, res) => {
+    const { requestedRole, organizationOrDept, notes } = req.body || {};
+    if (requestedRole !== 'business' && requestedRole !== 'faculty') {
+      res.status(400).json({ error: 'Only Business or Faculty role requests are supported.' });
+      return;
+    }
+    const db = loadDb();
+    const user = req.authUser!;
+    if (user.role === requestedRole) {
+      res.status(400).json({ error: `Your account already has the ${requestedRole} role.` });
+      return;
+    }
+    const requestRecord: RoleUpgradeRequest = {
+      id: `req-${crypto.randomUUID().slice(0, 8)}`,
+      userId: user.id,
+      userName: user.name,
+      userEmail: user.email,
+      currentRole: user.role,
+      requestedRole,
+      organizationOrDept: (organizationOrDept || '').trim(),
+      notes: (notes || '').trim(),
+      status: 'Pending',
+      createdAt: new Date().toISOString(),
+    };
+    user.requestedRole = requestedRole;
+    db.roleRequests.unshift(requestRecord);
+    const admin = db.users.find((u) => u.role === 'admin');
+    if (admin) {
+      addNotification(
+        admin.id,
+        'Role access request',
+        `${user.name} (${user.email}) requested ${requestedRole} portal access.`,
+        '/admin'
+      );
+    }
+    saveDb(db);
+    res.status(201).json({ request: requestRecord, user: toPublicUser(user) });
+  });
+
+  // Admin approves or assigns user role (never allows client self-elevation)
+  app.patch('/api/admin/users/:id/role', requireAuth, requireRole('admin'), (req: AuthedRequest, res) => {
+    const { role } = req.body || {};
+    if (role !== 'student' && role !== 'business' && role !== 'faculty') {
+      res.status(400).json({ error: 'Role must be student, business, or faculty.' });
+      return;
+    }
+    const db = loadDb();
+    const targetUser = db.users.find((u) => u.id === req.params.id);
+    if (!targetUser) {
+      res.status(404).json({ error: 'User not found.' });
+      return;
+    }
+    if (targetUser.role === 'admin') {
+      res.status(403).json({ error: 'Admin role cannot be downgraded here.' });
+      return;
+    }
+
+    targetUser.role = role;
+    targetUser.requestedRole = undefined;
+
+    for (const rr of db.roleRequests) {
+      if (rr.userId === targetUser.id && rr.status === 'Pending') {
+        rr.status = 'Approved';
+      }
+    }
+
+    if (role === 'business' && !db.businesses.some((b) => b.userId === targetUser.id)) {
+      db.businesses.push({
+        id: `biz-${crypto.randomUUID().slice(0, 8)}`,
+        userId: targetUser.id,
+        businessName: `${targetUser.name}'s Organization`,
+        ownerName: targetUser.name,
+        phone: '',
+        email: targetUser.email,
+        location: 'Selaqui',
+        industry: 'Industry Partner',
+        shortlistedStudentIds: [],
+        createdAt: new Date().toISOString(),
+      });
+    }
+
+    addNotification(
+      targetUser.id,
+      `Role updated to ${role}`,
+      `An IndustryBridge administrator updated your workspace access to ${role}.`,
+      role === 'business' ? '/business' : role === 'faculty' ? '/faculty' : '/student'
+    );
+
+    saveDb(db);
+    res.json({ user: toPublicUser(targetUser) });
   });
 
   app.get('/api/workspace', requireAuth, (req: AuthedRequest, res) => {
     const snapshot = buildRoleWorkspace(req.authUser!);
     res.json(snapshot);
+  });
+
+  // Business / Recruiter shortlists or un-shortlists a student candidate
+  app.post('/api/business/shortlist', requireAuth, requireRole('business', 'admin'), (req: AuthedRequest, res) => {
+    const { studentId } = req.body || {};
+    if (!studentId) {
+      res.status(400).json({ error: 'Student ID is required.' });
+      return;
+    }
+    const db = loadDb();
+    if (!db.students.some((s) => s.id === studentId)) {
+      res.status(404).json({ error: 'Student profile not found.' });
+      return;
+    }
+    let biz = db.businesses.find((b) => b.userId === req.authUser!.id);
+    if (!biz) {
+      biz = {
+        id: `biz-${crypto.randomUUID().slice(0, 8)}`,
+        userId: req.authUser!.id,
+        businessName: `${req.authUser!.name}'s Organization`,
+        ownerName: req.authUser!.name,
+        phone: '',
+        email: req.authUser!.email,
+        location: 'Selaqui',
+        industry: 'Industry Partner',
+        shortlistedStudentIds: [],
+        createdAt: new Date().toISOString(),
+      };
+      db.businesses.push(biz);
+    }
+    const list = biz.shortlistedStudentIds || [];
+    const exists = list.includes(studentId);
+    biz.shortlistedStudentIds = exists
+      ? list.filter((id) => id !== studentId)
+      : [...list, studentId];
+    saveDb(db);
+    res.json({ shortlistedStudentIds: biz.shortlistedStudentIds });
   });
 
   // Business submits a new problem
@@ -397,6 +828,7 @@ async function startServer() {
         email: body.email.trim(),
         location: (body.location === 'Other Dehradun' ? 'Other Dehradun' : 'Selaqui') as BusinessLocation,
         industry: body.industry.trim(),
+        shortlistedStudentIds: [],
         createdAt: now,
       };
       db.businesses.push(biz);
@@ -425,6 +857,7 @@ async function startServer() {
       status: 'Submitted',
       assignedStudentIds: [],
       studentResponses: {},
+      isSampleData: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -482,6 +915,64 @@ async function startServer() {
     req.authUser!.name = student.name;
     saveDb(db);
     res.json({ student });
+  });
+
+  // Faculty workshops, guest lectures, mentorship & research collaborations
+  app.post('/api/faculty/workshops', requireAuth, requireRole('faculty', 'admin'), (req: AuthedRequest, res) => {
+    const { title, type, department, partnerOrganization, date, capacity, description, status } = req.body || {};
+    if (!title?.trim() || !department?.trim() || !description?.trim()) {
+      res.status(400).json({ error: 'Title, department, and description are required.' });
+      return;
+    }
+    const db = loadDb();
+    const workshop: FacultyCollaboration = {
+      id: `ws-${crypto.randomUUID().slice(0, 8)}`,
+      title: title.trim(),
+      type: (type || 'Workshop') as CollaborationType,
+      facultyUserId: req.authUser!.id,
+      facultyName: req.authUser!.name,
+      department: department.trim(),
+      partnerOrganization: (partnerOrganization || '').trim() || undefined,
+      date: (date || new Date().toISOString().slice(0, 10)).trim(),
+      capacity: Math.max(5, Math.min(500, Number(capacity) || 30)),
+      registeredCount: 0,
+      description: description.trim(),
+      status: (status || 'Open') as CollaborationStatus,
+      isSampleData: false,
+      createdAt: new Date().toISOString(),
+    };
+    db.workshops.unshift(workshop);
+    saveDb(db);
+    res.status(201).json({ workshop });
+  });
+
+  app.patch('/api/faculty/workshops/:id', requireAuth, requireRole('faculty', 'admin'), (req: AuthedRequest, res) => {
+    const db = loadDb();
+    const workshop = db.workshops.find((w) => w.id === req.params.id);
+    if (!workshop) {
+      res.status(404).json({ error: 'Workshop or collaboration not found.' });
+      return;
+    }
+    const { status } = req.body || {};
+    if (status && ['Open', 'Scheduled', 'Completed'].includes(status)) {
+      workshop.status = status as CollaborationStatus;
+    }
+    saveDb(db);
+    res.json({ workshop });
+  });
+
+  app.post('/api/workshops/:id/register', requireAuth, (req: AuthedRequest, res) => {
+    const db = loadDb();
+    const workshop = db.workshops.find((w) => w.id === req.params.id);
+    if (!workshop) {
+      res.status(404).json({ error: 'Session not found.' });
+      return;
+    }
+    if (workshop.registeredCount < workshop.capacity) {
+      workshop.registeredCount += 1;
+    }
+    saveDb(db);
+    res.json({ workshop });
   });
 
   // Admin manually matches 1-4 students + team lead to a project
@@ -676,7 +1167,6 @@ async function startServer() {
     }
     project.updatedAt = now;
 
-    // Notify admin & assigned students
     const admin = db.users.find((u) => u.role === 'admin');
     if (admin) {
       addNotification(
@@ -962,7 +1452,6 @@ async function startServer() {
     };
     db.messages.push(msg);
 
-    // Notify other participants
     const participantUserIds = new Set<string>([project.businessUserId]);
     const admin = db.users.find((u) => u.role === 'admin');
     if (admin) participantUserIds.add(admin.id);
@@ -1022,6 +1511,7 @@ async function startServer() {
       source: source || 'Direct outreach',
       stage: (stage || 'Contacted') as LeadStage,
       notes: (notes || '').trim(),
+      isSampleData: false,
       createdAt: new Date().toISOString(),
     };
     db.leads.unshift(lead);
@@ -1070,6 +1560,7 @@ async function startServer() {
       willingnessToPay: willingnessToPay || 'Maybe',
       priceRangeMentioned: (priceRangeMentioned || '').trim(),
       trustConcerns: (trustConcerns || '').trim(),
+      isSampleData: false,
       createdAt: new Date().toISOString(),
     };
     db.interviews.unshift(interview);

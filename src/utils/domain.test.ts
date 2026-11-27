@@ -3,23 +3,27 @@ import assert from 'node:assert/strict';
 import {
   calculateCharterFinancials,
   calculateFinancialSnapshot,
+  calculateStudentProfileCompletion,
+  calculateStudentSkillScore,
   calculateValidationMetrics,
   DEFAULT_FINANCIAL_ASSUMPTIONS,
   filterStudents,
   generateWhatsAppMessage,
+  getCategoryDistribution,
   getNextStatus,
+  getRecommendedProjectsForStudent,
   rankStudentsBySkillOverlap,
   validateProblemSubmission,
   validateStudentEmail,
 } from './domain';
 import type { Lead, Project, ProjectCharter, ProjectFeedback, StudentProfile } from '../types/models';
 
-test('validateStudentEmail strictly enforces @dgu.ac.in', () => {
+test('validateStudentEmail accepts any valid email including gmail and dgu.ac.in', () => {
   assert.equal(validateStudentEmail('soumya.0251mba666@dgu.ac.in'), true);
+  assert.equal(validateStudentEmail('student@gmail.com'), true);
   assert.equal(validateStudentEmail('AARAV@DGU.AC.IN'), true);
-  assert.equal(validateStudentEmail('student@gmail.com'), false);
   assert.equal(validateStudentEmail('@dgu.ac.in'), false);
-  assert.equal(validateStudentEmail('student@fake-dgu.ac.in'), false);
+  assert.equal(validateStudentEmail('not-an-email'), false);
 });
 
 test('calculateCharterFinancials computes commission and student payout accurately', () => {
@@ -93,6 +97,72 @@ test('rankStudentsBySkillOverlap ranks by overlap count then availability', () =
   });
   assert.equal(filtered.length, 1);
   assert.equal(filtered[0].id, 's2');
+});
+
+test('student readiness helpers compute profile completion, skill score, and recommended opportunities', () => {
+  const student: StudentProfile = {
+    id: 's10',
+    userId: 'u10',
+    name: 'Priya',
+    enrollmentNumber: 'DGU25MBA104',
+    programBatch: 'MBA 2025-27',
+    email: 'priya@gmail.com',
+    phone: '+91 9876543210',
+    skills: [
+      { name: 'Excel', proficiency: 'Advanced' },
+      { name: 'Power BI', proficiency: 'Advanced' },
+      { name: 'Analytics', proficiency: 'Intermediate' },
+    ],
+    pastProjects: 'Built secondary sales dashboard for Selaqui distributor.',
+    portfolioUrl: 'https://linkedin.com/in/priya',
+    weeklyHours: 14,
+    availabilityStatus: 'Available',
+    createdAt: '2026-11-01',
+  };
+
+  const completion = calculateStudentProfileCompletion(student);
+  assert.equal(completion.pct, 100);
+  assert.equal(completion.missingFields.length, 0);
+
+  const score = calculateStudentSkillScore(student);
+  assert.ok(score.score >= 75);
+  assert.equal(score.advancedCount, 2);
+
+  const openProject: Project = {
+    id: 'p1',
+    businessId: 'b1',
+    businessUserId: 'u1',
+    businessName: 'Biz 1',
+    contactName: 'Rajesh',
+    phone: '9876543210',
+    email: 'r@biz.in',
+    location: 'Selaqui',
+    industry: 'Manufacturing',
+    title: 'Sales Dashboard',
+    description: 'Need dashboard for sales tracking.',
+    category: 'Excel/Power BI Dashboard',
+    expectedOutcome: 'Dashboard',
+    requiredSkills: ['Excel', 'Power BI'],
+    timeline: '2 weeks',
+    budgetMin: 4000,
+    budgetMax: 6000,
+    dataAvailability: 'Yes',
+    confidentialityNotes: '',
+    status: 'Submitted',
+    assignedStudentIds: [],
+    studentResponses: {},
+    createdAt: '2026-11-01',
+    updatedAt: '2026-11-10',
+  };
+
+  const recs = getRecommendedProjectsForStudent(student, [openProject]);
+  assert.equal(recs.length, 1);
+  assert.equal(recs[0].matchPct, 100);
+  assert.deepEqual(recs[0].matchedSkills, ['Excel', 'Power BI']);
+
+  const dist = getCategoryDistribution([openProject]);
+  assert.equal(dist[0].name, 'Excel/Power BI Dashboard');
+  assert.equal(dist[0].value, 1);
 });
 
 test('getNextStatus progresses through the 9-stage project pipeline', () => {

@@ -1,4 +1,4 @@
-export type UserRole = 'business' | 'student' | 'admin';
+export type UserRole = 'business' | 'student' | 'faculty' | 'admin';
 
 export type BusinessLocation = 'Selaqui' | 'Other Dehradun';
 
@@ -47,11 +47,18 @@ export type LeadStage =
   | 'Paid Pilot'
   | 'Completed';
 
+export type AuthProvider = 'local' | 'firebase-google' | 'google';
+
 export interface User {
   id: string;
   name: string;
   email: string;
   role: UserRole;
+  avatarUrl?: string;
+  authProvider?: AuthProvider;
+  firebaseUid?: string;
+  isVerifiedStudent?: boolean;
+  requestedRole?: UserRole;
   createdAt: string;
 }
 
@@ -64,6 +71,8 @@ export interface BusinessProfile {
   email: string;
   location: BusinessLocation;
   industry: string;
+  shortlistedStudentIds?: string[];
+  isSampleData?: boolean;
   createdAt: string;
 }
 
@@ -85,6 +94,7 @@ export interface StudentProfile {
   portfolioUrl: string;
   weeklyHours: number;
   availabilityStatus: AvailabilityStatus;
+  isSampleData?: boolean;
   createdAt: string;
 }
 
@@ -115,6 +125,7 @@ export interface Project {
   paymentRef?: string;
   paidAmount?: number;
   paidAt?: string;
+  isSampleData?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -187,6 +198,7 @@ export interface Lead {
   source: LeadSource;
   stage: LeadStage;
   notes: string;
+  isSampleData?: boolean;
   createdAt: string;
 }
 
@@ -200,6 +212,7 @@ export interface CustomerInterview {
   willingnessToPay: 'Yes' | 'Maybe' | 'No';
   priceRangeMentioned: string;
   trustConcerns: string;
+  isSampleData?: boolean;
   createdAt: string;
 }
 
@@ -242,6 +255,39 @@ export interface FinancialAssumptions {
   projectedMonthlyProjects: number;
 }
 
+export type CollaborationType = 'Workshop' | 'Guest Lecture' | 'Research Collaboration' | 'Mentorship';
+export type CollaborationStatus = 'Open' | 'Scheduled' | 'Completed';
+
+export interface FacultyCollaboration {
+  id: string;
+  title: string;
+  type: CollaborationType;
+  facultyUserId: string;
+  facultyName: string;
+  department: string;
+  partnerOrganization?: string;
+  date: string;
+  capacity: number;
+  registeredCount: number;
+  description: string;
+  status: CollaborationStatus;
+  isSampleData?: boolean;
+  createdAt: string;
+}
+
+export interface RoleUpgradeRequest {
+  id: string;
+  userId: string;
+  userName: string;
+  userEmail: string;
+  currentRole: UserRole;
+  requestedRole: UserRole;
+  organizationOrDept: string;
+  notes: string;
+  status: 'Pending' | 'Approved' | 'Rejected';
+  createdAt: string;
+}
+
 export interface WorkspaceSnapshot {
   businesses: BusinessProfile[];
   students: StudentProfile[];
@@ -255,4 +301,7 @@ export interface WorkspaceSnapshot {
   notifications: Notification[];
   discoveryBookings: DiscoveryBooking[];
   financialAssumptions: FinancialAssumptions;
+  workshops: FacultyCollaboration[];
+  usersDirectory?: User[];
+  roleRequests?: RoleUpgradeRequest[];
 }
