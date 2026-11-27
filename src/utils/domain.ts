@@ -10,7 +10,7 @@ import type {
   ProjectStatus,
   SkillProficiency,
   StudentProfile,
-} from '../types/models';
+} from '../types/models.js';
 
 export const PROJECT_STATUSES: ProjectStatus[] = [
   'Submitted',

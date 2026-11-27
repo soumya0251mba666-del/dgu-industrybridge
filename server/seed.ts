@@ -16,7 +16,7 @@ import type {
   RoleUpgradeRequest,
   StudentProfile,
   UserRole,
-} from '../src/types/models';
+} from '../src/types/models.js';
 
 export interface StoredUser {
   id: string;

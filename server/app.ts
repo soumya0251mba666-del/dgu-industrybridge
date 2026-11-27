@@ -1,13 +1,11 @@
 import 'dotenv/config';
 import crypto from 'node:crypto';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { getApp as getAdminApp, getApps as getAdminApps, initializeApp as initializeAdminApp } from 'firebase-admin/app';
-import { getAuth as getAdminAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import {
   calculateCharterFinancials,
   validateEmailFormat,
   validateProblemSubmission,
-} from '../src/utils/domain';
+} from '../src/utils/domain.js';
 import type {
   AvailabilityStatus,
   BusinessLocation,
@@ -25,9 +23,10 @@ import type {
   User,
   UserRole,
   WorkspaceSnapshot,
-} from '../src/types/models';
-import { hashPassword, verifyPassword, type StoredUser } from './seed';
-import { loadDb, saveDb } from './store';
+} from '../src/types/models.js';
+import { verifyFirebaseIdToken, type VerifiedFirebaseToken } from './firebaseAuth.js';
+import { hashPassword, verifyPassword, type StoredUser } from './seed.js';
+import { loadDb, saveDb } from './store.js';
 
 export interface AuthedRequest extends Request {
   authUser?: StoredUser;
@@ -101,34 +100,26 @@ function verifySignedSessionToken(token: string): SignedSessionPayload | null {
 }
 
 function getFirebaseProjectId(): string {
-  const raw = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || '').trim();
+  const raw = (
+    process.env.FIREBASE_PROJECT_ID ||
+    process.env.VITE_FIREBASE_PROJECT_ID ||
+    process.env.GOOGLE_CLOUD_PROJECT ||
+    ''
+  ).trim();
   if (!raw || raw.startsWith('MY_')) return '';
   return raw;
-}
-
-function getFirebaseAdminAuth() {
-  const projectId = getFirebaseProjectId();
-  if (!projectId) return null;
-  const adminApp = getAdminApps().length ? getAdminApp() : initializeAdminApp({ projectId });
-  return getAdminAuth(adminApp);
 }
 
 function isJwtFormat(token: string): boolean {
   return !token.startsWith('v1.') && /^[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+$/.test(token);
 }
 
-async function verifyFirebaseIdToken(idToken: string): Promise<DecodedIdToken | null> {
-  const adminAuth = getFirebaseAdminAuth();
-  if (!adminAuth) return null;
-  try {
-    const decoded = await adminAuth.verifyIdToken(idToken);
-    if (!decoded.email || decoded.email_verified !== true) {
-      return null;
-    }
-    return decoded;
-  } catch {
-    return null;
-  }
+function asyncHandler(
+  fn: (req: AuthedRequest, res: Response, next: NextFunction) => Promise<void> | void
+) {
+  return (req: AuthedRequest, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
 }
 
 function isHttpsRequest(req: Request): boolean {
@@ -193,9 +184,9 @@ function toPublicUser(u: StoredUser): User {
   };
 }
 
-function upsertFirebaseUser(decoded: DecodedIdToken): StoredUser {
+function upsertFirebaseUser(decoded: VerifiedFirebaseToken): StoredUser {
   const db = loadDb();
-  const normalizedEmail = (decoded.email || '').trim().toLowerCase();
+  const normalizedEmail = decoded.email.trim().toLowerCase();
   const isDguEmail = normalizedEmail.endsWith('@dgu.ac.in');
   let user = db.users.find(
     (u) =>
@@ -347,15 +338,20 @@ function resolveTokenUser(token: string): StoredUser | undefined {
 
 async function resolveRequestUser(
   req: Request
-): Promise<{ user?: StoredUser; token?: string; csrfBlocked?: boolean }> {
+): Promise<{ user?: StoredUser; token?: string; csrfBlocked?: boolean; serviceUnavailable?: boolean }> {
   const header = req.headers.authorization || '';
   const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
 
   if (bearerToken) {
     if (isJwtFormat(bearerToken)) {
-      const decoded = await verifyFirebaseIdToken(bearerToken);
-      if (!decoded) return {};
-      const user = upsertFirebaseUser(decoded);
+      const projectId = getFirebaseProjectId();
+      if (!projectId) return { serviceUnavailable: true };
+      const verification = await verifyFirebaseIdToken(bearerToken, projectId);
+      if (verification.status === 'unavailable') {
+        return { serviceUnavailable: true };
+      }
+      if (verification.status !== 'ok') return {};
+      const user = upsertFirebaseUser(verification.claims);
       return { user, token: bearerToken };
     }
     const user = resolveTokenUser(bearerToken);
@@ -380,10 +376,14 @@ async function resolveRequestUser(
   return user ? { user, token: cookieToken } : {};
 }
 
-async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction) {
+const requireAuth = asyncHandler(async (req: AuthedRequest, res: Response, next: NextFunction) => {
   const resolved = await resolveRequestUser(req);
   if (resolved.csrfBlocked) {
     res.status(403).json({ error: 'Missing required request verification header.' });
+    return;
+  }
+  if (resolved.serviceUnavailable) {
+    res.status(503).json({ error: 'Authentication verification service is temporarily unavailable.' });
     return;
   }
   if (!resolved.user) {
@@ -393,7 +393,7 @@ async function requireAuth(req: AuthedRequest, res: Response, next: NextFunction
   req.authUser = resolved.user;
   req.authToken = resolved.token;
   next();
-}
+});
 
 function requireRole(...roles: UserRole[]) {
   return (req: AuthedRequest, res: Response, next: NextFunction) => {
@@ -547,6 +547,14 @@ export function createApiApp(): Express {
   app.set('trust proxy', true);
   app.use(express.json({ limit: '10mb' }));
 
+  app.get('/api', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'DGU IndustryBridge API',
+      firebaseConfigured: Boolean(getFirebaseProjectId()),
+    });
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
@@ -609,36 +617,45 @@ export function createApiApp(): Express {
   });
 
   // Firebase ID Token authentication endpoint
-  app.post('/api/auth/firebase', async (req, res) => {
-    const projectId = getFirebaseProjectId();
-    if (!projectId) {
-      res.status(503).json({
-        error: 'Server-side Firebase token verification is not configured (set FIREBASE_PROJECT_ID).',
-      });
-      return;
-    }
+  app.post(
+    '/api/auth/firebase',
+    asyncHandler(async (req, res) => {
+      const projectId = getFirebaseProjectId();
+      if (!projectId) {
+        res.status(503).json({
+          error: 'Server-side Firebase token verification is not configured (set FIREBASE_PROJECT_ID).',
+        });
+        return;
+      }
 
-    const header = req.headers.authorization || '';
-    const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
-    const bodyToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
-    const idToken = bearerToken || bodyToken;
+      const header = req.headers.authorization || '';
+      const bearerToken = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+      const bodyToken = typeof req.body?.idToken === 'string' ? req.body.idToken.trim() : '';
+      const idToken = bearerToken || bodyToken;
 
-    if (!idToken || !isJwtFormat(idToken)) {
-      res.status(400).json({ error: 'Valid Firebase ID token is required.' });
-      return;
-    }
+      if (!idToken || !isJwtFormat(idToken)) {
+        res.status(400).json({ error: 'Valid Firebase ID token is required.' });
+        return;
+      }
 
-    const decoded = await verifyFirebaseIdToken(idToken);
-    if (!decoded) {
-      res.status(401).json({ error: 'Invalid or expired Firebase ID token.' });
-      return;
-    }
+      const verification = await verifyFirebaseIdToken(idToken, projectId);
+      if (verification.status === 'unavailable') {
+        res.status(503).json({
+          error: 'Unable to verify Firebase credentials right now. Please try again.',
+        });
+        return;
+      }
+      if (verification.status !== 'ok') {
+        res.status(401).json({ error: 'Invalid or expired Firebase ID token.' });
+        return;
+      }
 
-    // Ignore any client-sent email/role; derive identity strictly from verified Firebase token claims
-    const user = upsertFirebaseUser(decoded);
-    clearSessionCookie(req, res);
-    res.json({ user: toPublicUser(user) });
-  });
+      // Ignore any client-sent email/role; derive identity strictly from verified Firebase token claims
+      const user = upsertFirebaseUser(verification.claims);
+      clearSessionCookie(req, res);
+      res.json({ user: toPublicUser(user) });
+    })
+  );
 
   // Auth routes (allows any valid email including @gmail.com and @dgu.ac.in)
   app.post('/api/auth/signup', (req, res) => {
@@ -753,7 +770,15 @@ export function createApiApp(): Express {
       res.status(401).json({ error: 'Invalid email or password.' });
       return;
     }
-    const token = createSignedSessionToken(user);
+    const biz = db.businesses.find((b) => b.userId === user.id);
+    const stu = db.students.find((s) => s.userId === user.id);
+    const token = createSignedSessionToken(user, {
+      businessName: biz?.businessName,
+      location: biz?.location,
+      industry: biz?.industry,
+      enrollmentNumber: stu?.enrollmentNumber,
+      programBatch: stu?.programBatch,
+    });
     db.sessions[token] = user.id;
     saveDb(db);
     setSessionCookie(req, res, token);
@@ -780,32 +805,46 @@ export function createApiApp(): Express {
       res.status(404).json({ error: 'Demo user not found.' });
       return;
     }
-    const token = createSignedSessionToken(user);
+    const biz = db.businesses.find((b) => b.userId === user.id);
+    const stu = db.students.find((s) => s.userId === user.id);
+    const token = createSignedSessionToken(user, {
+      businessName: biz?.businessName,
+      location: biz?.location,
+      industry: biz?.industry,
+      enrollmentNumber: stu?.enrollmentNumber,
+      programBatch: stu?.programBatch,
+    });
     db.sessions[token] = user.id;
     saveDb(db);
     setSessionCookie(req, res, token);
     res.json({ token, user: toPublicUser(user) });
   });
 
-  app.post('/api/auth/logout', async (req, res) => {
-    const resolved = await resolveRequestUser(req);
-    if (resolved.token && !isJwtFormat(resolved.token)) {
-      const db = loadDb();
-      delete db.sessions[resolved.token];
-      saveDb(db);
-    }
-    clearSessionCookie(req, res);
-    res.json({ ok: true });
-  });
+  app.post(
+    '/api/auth/logout',
+    asyncHandler(async (req, res) => {
+      const resolved = await resolveRequestUser(req);
+      if (resolved.token && !isJwtFormat(resolved.token)) {
+        const db = loadDb();
+        delete db.sessions[resolved.token];
+        saveDb(db);
+      }
+      clearSessionCookie(req, res);
+      res.json({ ok: true });
+    })
+  );
 
-  app.get('/api/auth/me', async (req, res) => {
-    const resolved = await resolveRequestUser(req);
-    if (!resolved.user) {
-      res.json({ authenticated: false, user: null });
-      return;
-    }
-    res.json({ authenticated: true, user: toPublicUser(resolved.user) });
-  });
+  app.get(
+    '/api/auth/me',
+    asyncHandler(async (req, res) => {
+      const resolved = await resolveRequestUser(req);
+      if (!resolved.user) {
+        res.json({ authenticated: false, user: null });
+        return;
+      }
+      res.json({ authenticated: true, user: toPublicUser(resolved.user) });
+    })
+  );
 
   // Authenticated user requests upgrade to business or faculty role (admin reviews & approves)
   app.post('/api/auth/request-role', requireAuth, (req: AuthedRequest, res) => {
@@ -1739,6 +1778,12 @@ export function createApiApp(): Express {
     };
     saveDb(db);
     res.json({ financialAssumptions: db.financialAssumptions });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('Unhandled API error:', err);
+    if (res.headersSent) return;
+    res.status(500).json({ error: 'Internal server error. Please try again.' });
   });
 
   return app;
